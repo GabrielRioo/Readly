@@ -154,14 +154,13 @@ export function SettingsPage() {
         </Box>
         {voices.length === 0 ? (
           <Alert severity="info" sx={{ mt: 1.5 }}>
-            Seu Windows não tem voz em inglês instalada. O app usa a {ONLINE_ENGLISH_VOICE_LABEL.toLowerCase()}
-            (precisa de internet). A {ONLINE_READING_VOICE_LABEL.toLowerCase()} costuma soar mais didática para
-            livros. O trecho ouvido é enviado ao Google Translate TTS.
+            Seu Windows não tem voz em inglês instalada. Use a americana ou a britânica online (precisa de
+            internet). O trecho ouvido é enviado ao Google Translate TTS.
           </Alert>
         ) : (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {voices.length} voz(es) locais em inglês. Vozes neurais (Aria, Jenny, Guy…) soam mais como narração.
-            A britânica online é uma alternativa de leitura sem instalar pacote.
+            {voices.length} voz(es) locais em inglês. Online: americana (en-US) e britânica (en-GB) para
+            leitura. Vozes neurais locais (Aria, Jenny, Guy…) também soam bem como narração.
           </Typography>
         )}
       </Box>

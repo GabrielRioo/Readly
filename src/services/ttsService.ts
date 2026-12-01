@@ -11,12 +11,12 @@ export interface SpeechState {
 
 export type SpeakResult = 'started' | 'empty' | 'online-failed'
 
-/** Synthetic option: English voice via Google Translate TTS (needs internet). */
+/** American Google TTS — the voice most people already like for reading. */
 export const ONLINE_ENGLISH_VOICE_URI = 'online:en'
 
-export const ONLINE_ENGLISH_VOICE_LABEL = 'Voz online em inglês (Google)'
+export const ONLINE_ENGLISH_VOICE_LABEL = 'Voz americana online (leitura)'
 
-/** British Google TTS — clearer, more “book-like” cadence for study listening. */
+/** British Google TTS — UK accent, useful as a second reading option. */
 export const ONLINE_READING_VOICE_URI = 'online:en-gb'
 
 export const ONLINE_READING_VOICE_LABEL = 'Voz britânica online (leitura)'
@@ -26,6 +26,10 @@ export const ONLINE_TTS_FAILED_MESSAGE =
 
 function isOnlineVoiceURI(voiceURI: string): boolean {
   return voiceURI === ONLINE_ENGLISH_VOICE_URI || voiceURI === ONLINE_READING_VOICE_URI
+}
+
+function onlineVoiceLang(voiceURI: string): string {
+  return voiceURI === ONLINE_READING_VOICE_URI ? 'en-GB' : 'en-US'
 }
 
 const LOCAL_CHUNK_LIMIT = 220
@@ -161,7 +165,7 @@ function onlineTtsUrl(text: string, voiceURI: string): string {
   const params = new URLSearchParams({
     ie: 'UTF-8',
     client: 'tw-ob',
-    tl: voiceURI === ONLINE_READING_VOICE_URI ? 'en-GB' : 'en',
+    tl: onlineVoiceLang(voiceURI),
     q: text,
   })
   return `https://translate.google.com/translate_tts?${params.toString()}`
