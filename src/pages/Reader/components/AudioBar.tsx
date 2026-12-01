@@ -1,8 +1,7 @@
 import { Box, Button, Typography } from '@mui/material'
+import { speechRates } from '../../../services/preferencesStorage.ts'
 import type { ReaderTheme } from '../../../theme/readerThemes.ts'
 import type { PreferencesRecord } from '../../../types/preferences.ts'
-
-const rates = [0.75, 1, 1.25, 1.5]
 
 export function AudioBar({
   theme,
@@ -48,7 +47,7 @@ export function AudioBar({
       <Typography variant="body2" sx={{ color: theme.muted, whiteSpace: 'nowrap' }}>
         {total > 0 ? `${index + 1}/${total}` : ''}
       </Typography>
-      {rates.map((value) => (
+      {speechRates.map((value) => (
         <Button
           key={value}
           aria-pressed={rate === value}

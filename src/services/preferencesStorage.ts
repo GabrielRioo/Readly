@@ -1,7 +1,13 @@
 import { isReaderThemeId } from '../theme/readerThemes.ts'
-import type { PreferencesRecord } from '../types/preferences.ts'
+import {
+  isTranslationPlacement,
+  type PreferencesRecord,
+} from '../types/preferences.ts'
 import { clamp } from '../utils/text.ts'
 import { db } from './db.ts'
+
+/** Shared by Settings, AudioBar and rate normalization. */
+export const speechRates = [0.5, 0.6, 0.75, 1, 1.25, 1.5] as const
 
 export const defaultPreferences: PreferencesRecord = {
   id: 'app',
@@ -11,6 +17,7 @@ export const defaultPreferences: PreferencesRecord = {
   speechRate: 1,
   // Empty = local English voice when available, otherwise online English TTS.
   voiceURI: '',
+  translationPlacement: 'popup',
 }
 
 export function normalizePreferences(value: Partial<PreferencesRecord> | undefined): PreferencesRecord {
@@ -22,6 +29,9 @@ export function normalizePreferences(value: Partial<PreferencesRecord> | undefin
     lineHeight: clamp(value?.lineHeight ?? defaultPreferences.lineHeight, 1.4, 2),
     speechRate,
     voiceURI: typeof value?.voiceURI === 'string' ? value.voiceURI : '',
+    translationPlacement: isTranslationPlacement(value?.translationPlacement)
+      ? value.translationPlacement
+      : defaultPreferences.translationPlacement,
   }
 }
 
@@ -34,9 +44,7 @@ export async function savePreferences(preferences: PreferencesRecord): Promise<v
   await db.preferences.put(normalizePreferences(preferences))
 }
 
-const speechRates = [0.75, 1, 1.25, 1.5]
-
-function nearestSpeechRate(value: number): number {
+export function nearestSpeechRate(value: number): number {
   return speechRates.reduce((closest, rate) =>
     Math.abs(rate - value) < Math.abs(closest - value) ? rate : closest,
   )

@@ -162,6 +162,10 @@ select {
   animation: sheet-in 220ms ease;
 }
 
+.translation-sheet-popup {
+  animation: popup-in 180ms ease;
+}
+
 @keyframes fade-up {
   from {
     opacity: 0;
@@ -184,9 +188,21 @@ select {
   }
 }
 
+@keyframes popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fade-up,
   .translation-sheet,
+  .translation-sheet-popup,
   .reader-surface {
     animation: none;
     transition: none;

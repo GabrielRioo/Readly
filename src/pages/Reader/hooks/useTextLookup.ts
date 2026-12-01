@@ -7,6 +7,7 @@ export interface LookupRequest {
   text: string
   origin: 'selection' | 'vocabulary'
   entryId?: string
+  context?: string
 }
 
 export function useTextLookup() {
@@ -23,7 +24,7 @@ export function useTextLookup() {
     if (request.origin === 'vocabulary') return
 
     let active = true
-    translateToPortuguese(request.text)
+    translateToPortuguese(request.text, { context: request.context })
       .then((value) => {
         if (!active) return
         setTranslation(value.translation)
@@ -41,19 +42,29 @@ export function useTextLookup() {
     }
   }, [request])
 
-  function lookup(text: string, options?: { saved?: boolean; entryId?: string | null }) {
+  function lookup(
+    text: string,
+    options?: { saved?: boolean; entryId?: string | null; context?: string | null },
+  ) {
     const normalized = text.replace(/\s+/g, ' ').trim()
     if (!normalized) return
+    const context = options?.context?.replace(/\s+/g, ' ').trim() || undefined
     if (
       request?.text === normalized &&
       request.origin === 'selection' &&
+      request.context === context &&
       status !== 'error' &&
       Boolean(options?.saved) === saved &&
       (options?.entryId ?? null) === entryId
     ) {
       return
     }
-    setRequest({ text: normalized, origin: 'selection', entryId: options?.entryId ?? undefined })
+    setRequest({
+      text: normalized,
+      origin: 'selection',
+      entryId: options?.entryId ?? undefined,
+      context,
+    })
     setStatus('loading')
     setTranslation(null)
     setMeanings([])

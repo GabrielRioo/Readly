@@ -2,8 +2,13 @@ import BookmarkIcon from '@mui/icons-material/Bookmark'
 import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder'
 import CloseIcon from '@mui/icons-material/Close'
 import { Box, Button, CircularProgress, IconButton, Typography } from '@mui/material'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReaderTheme } from '../../../theme/readerThemes.ts'
+import type { TranslationPlacement } from '../../../types/preferences.ts'
+
+const POPUP_WIDTH = 340
+const POPUP_GAP = 10
+const POPUP_MARGIN = 12
 
 export function TranslationSheet({
   theme,
@@ -13,6 +18,8 @@ export function TranslationSheet({
   error,
   saved,
   bookmarked,
+  placement,
+  anchorRect,
   onClose,
   onSave,
   onSpeak,
@@ -25,6 +32,8 @@ export function TranslationSheet({
   error: string | null
   saved: boolean
   bookmarked: boolean
+  placement: TranslationPlacement
+  anchorRect: DOMRect | null
   onClose: () => void
   onSave: () => void
   onSpeak: () => void
@@ -32,6 +41,7 @@ export function TranslationSheet({
 }) {
   const sheetRef = useRef<HTMLDivElement>(null)
   const showMeanings = meanings.length > 1
+  const [popupPos, setPopupPos] = useState({ top: 72, left: POPUP_MARGIN })
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
@@ -57,24 +67,76 @@ export function TranslationSheet({
     }
   }, [onClose])
 
+  useLayoutEffect(() => {
+    if (placement !== 'popup') return
+    const sheet = sheetRef.current
+    if (!sheet) return
+
+    const width = Math.min(POPUP_WIDTH, window.innerWidth - POPUP_MARGIN * 2)
+    const height = sheet.offsetHeight
+    const anchor = anchorRect
+    const centerX = anchor ? anchor.left + anchor.width / 2 : window.innerWidth / 2
+    let left = centerX - width / 2
+    left = Math.min(Math.max(POPUP_MARGIN, left), window.innerWidth - width - POPUP_MARGIN)
+
+    let top: number
+    if (anchor) {
+      const below = anchor.bottom + POPUP_GAP
+      const above = anchor.top - height - POPUP_GAP
+      const fitsBelow = below + height <= window.innerHeight - POPUP_MARGIN
+      top = fitsBelow ? below : Math.max(POPUP_MARGIN, above)
+    } else {
+      top = Math.max(POPUP_MARGIN, window.innerHeight * 0.28)
+    }
+
+    setPopupPos({ top, left })
+  }, [placement, anchorRect, status, translation, meanings, error])
+
+  const surface =
+    theme.id === 'black'
+      ? { background: theme.sheet, color: theme.text }
+      : { background: theme.sheet, color: '#1a1f1c' }
+
+  const sharedSx = {
+    ...surface,
+    boxShadow: placement === 'popup' ? '0 12px 36px rgba(0,0,0,0.22)' : '0 -8px 30px rgba(0,0,0,0.12)',
+    maxHeight: placement === 'popup' ? '42vh' : '40vh',
+    overflow: 'auto',
+    px: 2,
+    pt: 1.5,
+    pb: 1.5,
+  }
+
+  const placementSx =
+    placement === 'popup'
+      ? {
+          position: 'fixed' as const,
+          zIndex: 20,
+          top: popupPos.top,
+          left: popupPos.left,
+          width: `min(${POPUP_WIDTH}px, calc(100vw - ${POPUP_MARGIN * 2}px))`,
+          borderRadius: '16px',
+          boxShadow: '0 12px 36px rgba(0,0,0,0.22)',
+        }
+      : placement === 'top'
+        ? {
+            flexShrink: 0,
+            borderRadius: '0 0 18px 18px',
+            boxShadow: '0 8px 30px rgba(0,0,0,0.12)',
+          }
+        : {
+            flexShrink: 0,
+            borderRadius: '18px 18px 0 0',
+            boxShadow: '0 -8px 30px rgba(0,0,0,0.12)',
+          }
+
   return (
     <Box
       ref={sheetRef}
-      className="translation-sheet"
+      className={placement === 'popup' ? 'translation-sheet translation-sheet-popup' : 'translation-sheet'}
       role="dialog"
       aria-label="Tradução"
-      sx={{
-        flexShrink: 0,
-        maxHeight: '40vh',
-        overflow: 'auto',
-        px: 2,
-        pt: 1.5,
-        pb: 1.5,
-        borderRadius: '18px 18px 0 0',
-        background: theme.sheet,
-        color: theme.id === 'black' ? theme.text : '#1a1f1c',
-        boxShadow: '0 -8px 30px rgba(0,0,0,0.12)',
-      }}
+      sx={{ ...sharedSx, ...placementSx }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <Typography variant="body2" sx={{ flex: 1, opacity: 0.7 }}>

@@ -55,6 +55,51 @@ export function getLookupMarkLocation(root: HTMLElement): TextSpanLocation | nul
   return locationFromMarks(root, marks)
 }
 
+export function getLookupMarkRect(root: HTMLElement): DOMRect | null {
+  const marks = [...root.querySelectorAll<HTMLElement>(`mark[${LOOKUP_ATTR}]`)]
+  if (marks.length === 0) return null
+
+  let top = Number.POSITIVE_INFINITY
+  let left = Number.POSITIVE_INFINITY
+  let bottom = Number.NEGATIVE_INFINITY
+  let right = Number.NEGATIVE_INFINITY
+
+  for (const mark of marks) {
+    const rect = mark.getBoundingClientRect()
+    top = Math.min(top, rect.top)
+    left = Math.min(left, rect.left)
+    bottom = Math.max(bottom, rect.bottom)
+    right = Math.max(right, rect.right)
+  }
+
+  if (!Number.isFinite(top) || !Number.isFinite(left)) return null
+  return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
+}
+
+/** Sentence that contains the current lookup highlight, used for contextual word translation. */
+export function sentenceAroundLookup(root: HTMLElement): string | null {
+  const location = getLookupMarkLocation(root)
+  if (!location) return null
+
+  const full = collectPlainText(root)
+  if (!full) return null
+
+  const start = clampIndex(location.startOffset, 0, full.length)
+  const end = clampIndex(start + location.length, start, full.length)
+  if (start >= end) return null
+
+  let left = start
+  while (left > 0 && !isSentenceBoundary(full[left - 1] ?? '')) left -= 1
+  while (left < start && /\s/.test(full[left] ?? '')) left += 1
+
+  let right = end
+  while (right < full.length && !isSentenceBoundary(full[right] ?? '')) right += 1
+  if (right < full.length && isSentenceBoundary(full[right] ?? '')) right += 1
+
+  const sentence = full.slice(left, right).replace(/\s+/g, ' ').trim()
+  return sentence || null
+}
+
 export function promoteLookupToBookmark(root: HTMLElement): TextSpanLocation | null {
   const location = getLookupMarkLocation(root)
   if (!location) return null
@@ -132,10 +177,34 @@ export function vocabularyIdFromTarget(target: EventTarget | null): string | nul
   return mark.getAttribute(VOCAB_ID_ATTR)
 }
 
+export function getVocabularyMarkRect(root: HTMLElement, entryId: string): DOMRect | null {
+  const mark = root.querySelector<HTMLElement>(`mark[${VOCAB_ID_ATTR}="${CSS.escape(entryId)}"]`)
+  if (!mark) return null
+  return mark.getBoundingClientRect()
+}
+
 function scrollMarkIntoView(scroller: HTMLElement, mark: HTMLElement): void {
   const scrollerTop = scroller.getBoundingClientRect().top
   const markTop = mark.getBoundingClientRect().top
   scroller.scrollTop += markTop - scrollerTop - 24
+}
+
+function collectPlainText(root: HTMLElement): string {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let text = ''
+  let node: Node | null
+  while ((node = walker.nextNode())) {
+    text += node.textContent ?? ''
+  }
+  return text
+}
+
+function isSentenceBoundary(char: string): boolean {
+  return /[.!?…]/.test(char)
+}
+
+function clampIndex(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
 }
 
 function locationFromMarks(root: HTMLElement, marks: HTMLElement[]): TextSpanLocation | null {

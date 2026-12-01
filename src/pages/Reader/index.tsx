@@ -1,8 +1,9 @@
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { usePreferences } from '../../hooks/usePreferences.ts'
 import { useSpeech } from '../../hooks/useSpeech.ts'
+import { isSingleWord } from '../../services/translationService.ts'
 import {
   deleteVocabularyEntry,
   findVocabularyEntry,
@@ -16,10 +17,13 @@ import { hasVocabularyLocation } from '../../types/vocabulary.ts'
 import {
   clearLookupHighlight,
   getLookupMarkLocation,
+  getLookupMarkRect,
+  getVocabularyMarkRect,
   highlightSelectionIn,
   promoteLookupToBookmark,
   scrollToBookmarkMark,
   scrollToVocabularyMark,
+  sentenceAroundLookup,
   vocabularyIdFromTarget,
 } from '../../utils/readerDom.ts'
 import { formatPercent } from '../../utils/text.ts'
@@ -51,6 +55,7 @@ export function ReaderPage() {
   )
   const focusHandledRef = useRef(false)
   const ignoreSelectionRef = useRef(false)
+  const [lookupAnchor, setLookupAnchor] = useState<DOMRect | null>(null)
   const sectionKey = reader.section ? `${reader.book?.id ?? ''}:${reader.section.index}` : ''
   const vocabulary = useSectionVocabulary(reader.book?.id, reader.section?.index)
   const scrollerRef = useReadingScroll(sectionKey, () => reader.ratioRef.current, (ratio) => {
@@ -60,7 +65,23 @@ export function ReaderPage() {
   const closeLookup = useCallback(() => {
     clearLookupHighlight(bodyRef.current)
     clearLookupRef.current()
+    setLookupAnchor(null)
   }, [])
+
+  const refreshLookupAnchor = useCallback(() => {
+    const body = bodyRef.current
+    if (!body) {
+      setLookupAnchor(null)
+      return
+    }
+    const fromLookup = getLookupMarkRect(body)
+    if (fromLookup) {
+      setLookupAnchor(fromLookup)
+      return
+    }
+    const entryId = lookup.entryId
+    setLookupAnchor(entryId ? getVocabularyMarkRect(body, entryId) : null)
+  }, [lookup.entryId])
 
   useEffect(() => {
     if (!(location.state as ReaderNavigationState | null)?.focusVocabulary) return
@@ -76,16 +97,35 @@ export function ReaderPage() {
       const body = bodyRef.current
       const book = reader.book
       if (body) highlightSelectionIn(body)
+      const context =
+        body && isSingleWord(text) ? sentenceAroundLookup(body) ?? undefined : undefined
+      refreshLookupAnchor()
       if (!book) {
-        lookup.lookup(text)
+        lookup.lookup(text, { context })
         return
       }
       void findVocabularyEntry(book.id, text).then((entry) => {
-        if (entry) lookup.lookup(text, { saved: true, entryId: entry.id })
-        else lookup.lookup(text)
+        if (entry) lookup.lookup(text, { saved: true, entryId: entry.id, context })
+        else lookup.lookup(text, { context })
       })
     },
   })
+
+  useEffect(() => {
+    if (!lookup.request) {
+      setLookupAnchor(null)
+      return
+    }
+    refreshLookupAnchor()
+    const onViewportChange = () => refreshLookupAnchor()
+    window.addEventListener('resize', onViewportChange)
+    const scroller = scrollerRef.current
+    scroller?.addEventListener('scroll', onViewportChange, { passive: true })
+    return () => {
+      window.removeEventListener('resize', onViewportChange)
+      scroller?.removeEventListener('scroll', onViewportChange)
+    }
+  }, [lookup.request, refreshLookupAnchor, scrollerRef])
 
   useEffect(() => {
     const scroller = scrollerRef.current
@@ -95,6 +135,8 @@ export function ReaderPage() {
       ignoreSelectionRef.current = true
       window.getSelection()?.removeAllRanges()
       clearLookupHighlight(bodyRef.current)
+      const body = bodyRef.current
+      setLookupAnchor(body ? getVocabularyMarkRect(body, entryId) : null)
       const entry = vocabulary.entries.find((item) => item.id === entryId)
       if (entry) {
         lookup.openSaved(entry)
@@ -203,6 +245,7 @@ export function ReaderPage() {
   const book = reader.book
   const section = reader.section
   const sheetOpen = lookup.request !== null
+  const translationPlacement = preferences.translationPlacement
   const sectionBookmark =
     book.bookmark &&
     book.bookmark.sectionIndex === section.index &&
@@ -300,6 +343,25 @@ export function ReaderPage() {
     }
   }
 
+  const translationPanel =
+    sheetOpen && lookup.request ? (
+      <TranslationSheet
+        theme={theme}
+        translation={lookup.translation}
+        meanings={lookup.meanings}
+        status={lookup.status}
+        error={lookup.error}
+        saved={lookup.saved}
+        bookmarked={selectionBookmarked}
+        placement={translationPlacement}
+        anchorRect={lookupAnchor}
+        onClose={closeLookup}
+        onBookmark={toggleBookmark}
+        onSpeak={() => void speech.speak(lookup.request?.text ?? '')}
+        onSave={() => void toggleSave()}
+      />
+    ) : null
+
   return (
     <Box
       className="reader-surface"
@@ -316,6 +378,7 @@ export function ReaderPage() {
         onToggleSpeech={toggleChapterAudio}
         onTheme={() => update({ theme: nextReaderTheme(preferences.theme) })}
       />
+      {translationPlacement === 'top' && translationPanel}
       <Box
         ref={scrollerRef}
         sx={{
@@ -362,21 +425,8 @@ export function ReaderPage() {
           onRate={(rate) => update({ speechRate: rate })}
         />
       )}
-      {sheetOpen && lookup.request && (
-        <TranslationSheet
-          theme={theme}
-          translation={lookup.translation}
-          meanings={lookup.meanings}
-          status={lookup.status}
-          error={lookup.error}
-          saved={lookup.saved}
-          bookmarked={selectionBookmarked}
-          onClose={closeLookup}
-          onBookmark={toggleBookmark}
-          onSpeak={() => void speech.speak(lookup.request?.text ?? '')}
-          onSave={() => void toggleSave()}
-        />
-      )}
+      {translationPlacement === 'bottom' && translationPanel}
+      {translationPlacement === 'popup' && translationPanel}
       <ReaderFooter
         theme={theme}
         progressLabel={formatPercent(book.progress)}

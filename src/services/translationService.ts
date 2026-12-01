@@ -4,20 +4,32 @@ const MAX_CHARS = 500
 const DEFAULT_ENDPOINT = 'https://api.mymemory.translated.net/get'
 const MAX_MEANINGS = 5
 const SINGLE_WORD = /^[A-Za-z\u00C0-\u024F]+(?:['’-][A-Za-z\u00C0-\u024F]+)*$/
+const MARK_OPEN = '⟦'
+const MARK_CLOSE = '⟧'
+const MARK_IN_RESULT = /⟦\s*([\s\S]*?)\s*⟧|\[\s*([\s\S]*?)\s*\]|«\s*([\s\S]*?)\s*»/
 
 export interface TranslationResult {
   translation: string
   meanings: string[]
 }
 
-export async function translateToPortuguese(source: string): Promise<TranslationResult> {
+export interface TranslateOptions {
+  /** Surrounding sentence used to disambiguate a single word. */
+  context?: string
+}
+
+export async function translateToPortuguese(
+  source: string,
+  options?: TranslateOptions,
+): Promise<TranslationResult> {
   const text = source.replace(/\s+/g, ' ').trim()
   if (!text) throw new Error('Nada para traduzir.')
   if (text.length > MAX_CHARS) {
     throw new Error('Selecione um trecho de até 500 caracteres.')
   }
 
-  const key = text.toLowerCase()
+  const context = normalizeContext(options?.context, text)
+  const key = cacheKey(text, context)
   const cached = await db.translations.get(key)
   if (cached) {
     return {
@@ -26,7 +38,11 @@ export async function translateToPortuguese(source: string): Promise<Translation
     }
   }
 
-  const result = await requestTranslation(text)
+  const result =
+    context && isSingleWord(text)
+      ? await requestContextualWord(text, context)
+      : await requestTranslation(text)
+
   await db.translations.put({
     key,
     translation: result.translation,
@@ -40,7 +56,23 @@ export function isSingleWord(text: string): boolean {
   return SINGLE_WORD.test(text.trim())
 }
 
-async function requestTranslation(text: string): Promise<TranslationResult> {
+async function requestContextualWord(word: string, sentence: string): Promise<TranslationResult> {
+  const marked = markWordInSentence(word, sentence)
+  if (!marked) return requestTranslation(word)
+
+  const contextual = await requestTranslation(marked.query, { allowMeanings: false })
+  const extracted = extractMarkedTranslation(contextual.translation)
+  if (extracted) {
+    return { translation: extracted, meanings: [extracted] }
+  }
+
+  return requestTranslation(word)
+}
+
+async function requestTranslation(
+  text: string,
+  options?: { allowMeanings?: boolean },
+): Promise<TranslationResult> {
   const configured = import.meta.env.VITE_TRANSLATION_API_URL?.trim()
   const endpoint = configured || DEFAULT_ENDPOINT
   const url = new URL(endpoint)
@@ -65,8 +97,54 @@ async function requestTranslation(text: string): Promise<TranslationResult> {
     throw new Error('Limite diário de tradução atingido. Tente de novo mais tarde.')
   }
 
-  const meanings = isSingleWord(text) ? readMeanings(payload, translation) : []
+  const allowMeanings = options?.allowMeanings !== false
+  const meanings = allowMeanings && isSingleWord(text) ? readMeanings(payload, translation) : []
   return { translation, meanings }
+}
+
+function markWordInSentence(word: string, sentence: string): { query: string } | null {
+  const normalizedSentence = sentence.replace(/\s+/g, ' ').trim()
+  if (!normalizedSentence) return null
+
+  const escaped = escapeRegExp(word)
+  const pattern = new RegExp(`(^|[^A-Za-z\\u00C0-\\u024F])(${escaped})(?=[^A-Za-z\\u00C0-\\u024F]|$)`, 'i')
+  if (!pattern.test(normalizedSentence)) return null
+
+  const query = normalizedSentence.replace(pattern, `$1${MARK_OPEN}$2${MARK_CLOSE}`)
+  if (!query.includes(MARK_OPEN)) return null
+  if (query.length > MAX_CHARS) return null
+  return { query }
+}
+
+function extractMarkedTranslation(value: string): string | null {
+  const match = value.match(MARK_IN_RESULT)
+  if (!match) return null
+  const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim()
+  const cleaned = normalizeMeaning(raw)
+  return cleaned || null
+}
+
+function normalizeContext(context: string | undefined, word: string): string | undefined {
+  if (!context) return undefined
+  const normalized = context.replace(/\s+/g, ' ').trim()
+  if (!normalized) return undefined
+  if (sameMeaning(normalized, word)) return undefined
+  if (normalized.length > MAX_CHARS) return normalized.slice(0, MAX_CHARS)
+  return normalized
+}
+
+function cacheKey(text: string, context?: string): string {
+  const base = text.toLowerCase()
+  if (!context) return base
+  return `${base}|ctx:${context.toLowerCase()}`
+}
+
+function sameMeaning(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase()
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function readTranslation(payload: unknown): string | null {

@@ -16,8 +16,17 @@ export const ONLINE_ENGLISH_VOICE_URI = 'online:en'
 
 export const ONLINE_ENGLISH_VOICE_LABEL = 'Voz online em inglês (Google)'
 
+/** British Google TTS — clearer, more “book-like” cadence for study listening. */
+export const ONLINE_READING_VOICE_URI = 'online:en-gb'
+
+export const ONLINE_READING_VOICE_LABEL = 'Voz britânica online (leitura)'
+
 export const ONLINE_TTS_FAILED_MESSAGE =
   'Não deu para tocar a voz online em inglês. Confira a internet e tente de novo. Sem voz inglesa instalada no Windows, o navegador só tem português.'
+
+function isOnlineVoiceURI(voiceURI: string): boolean {
+  return voiceURI === ONLINE_ENGLISH_VOICE_URI || voiceURI === ONLINE_READING_VOICE_URI
+}
 
 const LOCAL_CHUNK_LIMIT = 220
 const ONLINE_CHUNK_LIMIT = 180
@@ -90,7 +99,7 @@ function isEnglishVoice(voice: SpeechSynthesisVoice): boolean {
 }
 
 export function resolveEnglishVoice(voiceURI: string): SpeechSynthesisVoice | undefined {
-  if (voiceURI === ONLINE_ENGLISH_VOICE_URI) return undefined
+  if (isOnlineVoiceURI(voiceURI)) return undefined
   const voices = listEnglishVoices()
   if (voices.length === 0) return undefined
 
@@ -112,7 +121,11 @@ function englishVoiceScore(voice: SpeechSynthesisVoice): number {
   if (/google/i.test(voice.name) && !voice.localService) score += 25
   if (voice.localService) score += 10
   if (/natural|neural|online/i.test(voice.name)) score += 10
-  if (/microsoft|apple|samantha|aria|jenny|zira|david/i.test(voice.name)) score += 5
+  // Prefer narrator-style voices for book listening when auto-picking.
+  if (/aria|jenny|guy|andrew|emma|sonia|ryan|natasha|samantha|davis|neural/i.test(voice.name)) {
+    score += 18
+  }
+  if (/microsoft|apple|zira|david/i.test(voice.name)) score += 5
   if (/portugu|brazil|brasil/i.test(voice.name)) score -= 100
   return score
 }
@@ -139,16 +152,16 @@ export function whenEnglishVoicesReady(): Promise<SpeechSynthesisVoice[]> {
 }
 
 function shouldUseOnlineVoice(voiceURI: string, hasLocalEnglish: boolean): boolean {
-  if (voiceURI === ONLINE_ENGLISH_VOICE_URI) return true
+  if (isOnlineVoiceURI(voiceURI)) return true
   if (!hasLocalEnglish) return true
   return false
 }
 
-function onlineTtsUrl(text: string): string {
+function onlineTtsUrl(text: string, voiceURI: string): string {
   const params = new URLSearchParams({
     ie: 'UTF-8',
     client: 'tw-ob',
-    tl: 'en',
+    tl: voiceURI === ONLINE_READING_VOICE_URI ? 'en-GB' : 'en',
     q: text,
   })
   return `https://translate.google.com/translate_tts?${params.toString()}`
@@ -334,7 +347,7 @@ export class SpeechPlayer {
     const audio = new Audio()
     audio.setAttribute('referrerpolicy', 'no-referrer')
     audio.preload = 'auto'
-    audio.src = onlineTtsUrl(text)
+    audio.src = onlineTtsUrl(text, this.options.voiceURI)
     audio.playbackRate = clampRate(this.options.rate)
     this.audio = audio
 
@@ -368,7 +381,8 @@ export class SpeechPlayer {
 }
 
 function clampRate(rate: number): number {
-  return Math.min(1.5, Math.max(0.75, rate))
+  // HTMLAudioElement playbackRate floors around 0.5 in Chromium.
+  return Math.min(1.5, Math.max(0.5, rate))
 }
 
 function wait(ms: number): Promise<void> {

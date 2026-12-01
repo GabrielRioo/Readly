@@ -1,11 +1,24 @@
 import { Alert, Box, FormControlLabel, Radio, RadioGroup, Slider, Typography } from '@mui/material'
 import { usePreferences } from '../../hooks/usePreferences.ts'
+import { speechRates } from '../../services/preferencesStorage.ts'
 import {
   ONLINE_ENGLISH_VOICE_LABEL,
   ONLINE_ENGLISH_VOICE_URI,
+  ONLINE_READING_VOICE_LABEL,
+  ONLINE_READING_VOICE_URI,
 } from '../../services/ttsService.ts'
 import { readerThemeIds, readerThemes, type ReaderThemeId } from '../../theme/readerThemes.ts'
+import {
+  translationPlacements,
+  type TranslationPlacement,
+} from '../../types/preferences.ts'
 import { useEnglishVoices } from './hooks/useEnglishVoices.ts'
+
+const placementLabels: Record<TranslationPlacement, string> = {
+  popup: 'Popup perto da palavra',
+  top: 'Em cima (abaixo da barra)',
+  bottom: 'Embaixo (acima do rodapé)',
+}
 
 export function SettingsPage() {
   const { preferences, update } = usePreferences()
@@ -82,24 +95,43 @@ export function SettingsPage() {
 
       <Box>
         <Typography variant="h2" sx={{ mb: 1 }}>
+          Tradução
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 1 }}>
+          Onde mostrar o resultado ao tocar ou selecionar um trecho.
+        </Typography>
+        <RadioGroup
+          value={preferences.translationPlacement}
+          onChange={(event) =>
+            update({ translationPlacement: event.target.value as TranslationPlacement })
+          }
+        >
+          {translationPlacements.map((placement) => (
+            <FormControlLabel
+              key={placement}
+              value={placement}
+              control={<Radio />}
+              label={placementLabels[placement]}
+            />
+          ))}
+        </RadioGroup>
+      </Box>
+
+      <Box>
+        <Typography variant="h2" sx={{ mb: 1 }}>
           Áudio
         </Typography>
         <Typography id="rate-label">Velocidade: {preferences.speechRate}x</Typography>
         <Slider
           aria-labelledby="rate-label"
-          min={0.75}
-          max={1.5}
+          min={speechRates[0]}
+          max={speechRates[speechRates.length - 1]}
           step={null}
-          marks={[
-            { value: 0.75, label: '0.75' },
-            { value: 1, label: '1' },
-            { value: 1.25, label: '1.25' },
-            { value: 1.5, label: '1.5' },
-          ]}
+          marks={speechRates.map((value) => ({ value, label: String(value) }))}
           value={preferences.speechRate}
           onChange={(_, value) => update({ speechRate: numberValue(value) })}
         />
-        <Typography component="label" htmlFor="voice" sx={{ display: 'block', mb: 0.5 }}>
+        <Typography component="label" htmlFor="voice" sx={{ display: 'block', mb: 0.5, mt: 1 }}>
           Voz em inglês
         </Typography>
         <Box
@@ -113,6 +145,7 @@ export function SettingsPage() {
             {voices.length > 0 ? 'Melhor voz local em inglês' : ONLINE_ENGLISH_VOICE_LABEL}
           </option>
           <option value={ONLINE_ENGLISH_VOICE_URI}>{ONLINE_ENGLISH_VOICE_LABEL}</option>
+          <option value={ONLINE_READING_VOICE_URI}>{ONLINE_READING_VOICE_LABEL}</option>
           {voices.map((voice) => (
             <option key={voice.voiceURI} value={voice.voiceURI}>
               {voice.name} ({voice.lang})
@@ -122,11 +155,13 @@ export function SettingsPage() {
         {voices.length === 0 ? (
           <Alert severity="info" sx={{ mt: 1.5 }}>
             Seu Windows não tem voz em inglês instalada. O app usa a {ONLINE_ENGLISH_VOICE_LABEL.toLowerCase()}
-            (precisa de internet). O trecho ouvido é enviado ao Google Translate TTS.
+            (precisa de internet). A {ONLINE_READING_VOICE_LABEL.toLowerCase()} costuma soar mais didática para
+            livros. O trecho ouvido é enviado ao Google Translate TTS.
           </Alert>
         ) : (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {voices.length} voz(es) locais em inglês. A opção online força pronúncia inglesa mesmo sem pacote do Windows.
+            {voices.length} voz(es) locais em inglês. Vozes neurais (Aria, Jenny, Guy…) soam mais como narração.
+            A britânica online é uma alternativa de leitura sem instalar pacote.
           </Typography>
         )}
       </Box>
