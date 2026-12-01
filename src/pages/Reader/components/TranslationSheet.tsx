@@ -142,7 +142,7 @@ export function TranslationSheet({
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <Typography variant="body2" sx={{ flex: 1, opacity: 0.7 }}>
-          {isWordContext ? 'Palavra · neste contexto' : 'Seleção · inglês → português'}
+          {isWordContext ? 'Neste contexto' : 'Seleção · inglês → português'}
         </Typography>
         <IconButton aria-label="Fechar tradução" onClick={onClose} sx={{ color: 'inherit' }}>
           <CloseIcon />

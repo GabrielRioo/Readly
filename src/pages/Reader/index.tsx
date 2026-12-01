@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { usePreferences } from '../../hooks/usePreferences.ts'
 import { useSpeech } from '../../hooks/useSpeech.ts'
-import { isSingleWord } from '../../services/translationService.ts'
+import { shouldUseSentenceContext } from '../../services/translationService.ts'
 import {
   deleteVocabularyEntry,
   findVocabularyEntry,
@@ -98,7 +98,9 @@ export function ReaderPage() {
       const book = reader.book
       if (body) highlightSelectionIn(body)
       const context =
-        body && isSingleWord(text) ? sentenceAroundLookup(body) ?? undefined : undefined
+        body && shouldUseSentenceContext(text)
+          ? sentenceAroundLookup(body) ?? undefined
+          : undefined
       refreshLookupAnchor()
       if (!book) {
         lookup.lookup(text, { context })

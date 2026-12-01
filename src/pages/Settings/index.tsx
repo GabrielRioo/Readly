@@ -170,9 +170,9 @@ export function SettingsPage() {
           Privacidade
         </Typography>
         <Typography color="text.secondary">
-          Os arquivos ficam no navegador deste aparelho. A frase que você traduz é enviada para o MyMemory.
-          Se não houver voz inglesa no Windows, o áudio usa o Google Translate TTS (trecho enviado à internet).
-          PDF escaneado, só com imagem, não tem texto para selecionar ou ouvir.
+          Os arquivos ficam no navegador deste aparelho. A frase/palavra traduzida é enviada ao Google Translate
+          (e às vezes ao MyMemory, para significados alternativos). Se não houver voz inglesa no Windows, o áudio
+          usa o Google Translate TTS. PDF escaneado, só com imagem, não tem texto para selecionar ou ouvir.
         </Typography>
       </Box>
     </Box>
