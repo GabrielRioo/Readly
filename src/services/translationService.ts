@@ -279,9 +279,9 @@ function normalizeContext(context: string | undefined, phrase: string): string |
 
 function cacheKey(text: string, context?: string): string {
   const base = text.toLowerCase()
-  if (!context) return `gtx:${base}`
-  // Versioned: Google contextual extraction (fixes MyMemory "negrito" for bold).
-  return `${base}|ctx3:${context.toLowerCase()}`
+  if (!context) return `gtx2:${base}`
+  // Versioned: strip HTML from MyMemory alternate meanings.
+  return `${base}|ctx4:${context.toLowerCase()}`
 }
 
 function sameMeaning(a: string, b: string): boolean {
@@ -347,5 +347,16 @@ function readMeanings(payload: unknown, primary: string): string[] {
 }
 
 function normalizeMeaning(value: string): string {
-  return value.replace(/\s+/g, ' ').replace(/[.]+$/g, '').trim()
+  return value
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s.:;\-–—]+/, '')
+    .replace(/[.]+$/g, '')
+    .trim()
 }
