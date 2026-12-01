@@ -349,6 +349,7 @@ export function ReaderPage() {
         theme={theme}
         translation={lookup.translation}
         meanings={lookup.meanings}
+        sentenceTranslation={lookup.sentenceTranslation}
         status={lookup.status}
         error={lookup.error}
         saved={lookup.saved}

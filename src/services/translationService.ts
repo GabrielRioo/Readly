@@ -3,14 +3,20 @@ import { db } from './db.ts'
 const MAX_CHARS = 500
 const DEFAULT_ENDPOINT = 'https://api.mymemory.translated.net/get'
 const MAX_MEANINGS = 5
+const MAX_ALTERNATIVE_MEANINGS = 2
 const SINGLE_WORD = /^[A-Za-z\u00C0-\u024F]+(?:['’-][A-Za-z\u00C0-\u024F]+)*$/
 const MARK_OPEN = '⟦'
 const MARK_CLOSE = '⟧'
-const MARK_IN_RESULT = /⟦\s*([\s\S]*?)\s*⟧|\[\s*([\s\S]*?)\s*\]|«\s*([\s\S]*?)\s*»/
+const MARK_IN_RESULT = /⟦\s*([\s\S]*?)\s*⟧|\[\s*([\s\S]*?)\s*\]|«\s*([\s\S]*?)\s*»/g
+const ANY_MARK = /⟦|⟧|\[|\]|«|»/g
 
 export interface TranslationResult {
+  /** Word meaning in context, or full selection translation. */
   translation: string
+  /** Alternative meanings for a single word (excluding the contextual one). */
   meanings: string[]
+  /** Full sentence translation when a single word was looked up in context. */
+  sentenceTranslation?: string
 }
 
 export interface TranslateOptions {
@@ -35,6 +41,7 @@ export async function translateToPortuguese(
     return {
       translation: cached.translation,
       meanings: cached.meanings ?? [],
+      sentenceTranslation: cached.sentenceTranslation,
     }
   }
 
@@ -47,6 +54,7 @@ export async function translateToPortuguese(
     key,
     translation: result.translation,
     meanings: result.meanings,
+    sentenceTranslation: result.sentenceTranslation,
     createdAt: Date.now(),
   })
   return result
@@ -60,13 +68,39 @@ async function requestContextualWord(word: string, sentence: string): Promise<Tr
   const marked = markWordInSentence(word, sentence)
   if (!marked) return requestTranslation(word)
 
+  // One call: translate the whole sentence with the word marked, then extract both.
   const contextual = await requestTranslation(marked.query, { allowMeanings: false })
   const extracted = extractMarkedTranslation(contextual.translation)
-  if (extracted) {
-    return { translation: extracted, meanings: [extracted] }
+  const sentenceTranslation = stripMarkers(contextual.translation)
+
+  // Second call: bare word for alternative dictionary meanings.
+  const bare = await requestTranslation(word)
+  const primary = extracted || bare.translation
+  const alternatives = collectAlternatives(bare.meanings, bare.translation, primary)
+
+  return {
+    translation: primary,
+    meanings: alternatives,
+    sentenceTranslation: sentenceTranslation || undefined,
+  }
+}
+
+function collectAlternatives(meanings: string[], barePrimary: string, contextual: string): string[] {
+  const candidates = [...meanings]
+  if (barePrimary && !candidates.some((item) => sameMeaning(item, barePrimary))) {
+    candidates.unshift(barePrimary)
   }
 
-  return requestTranslation(word)
+  const unique: string[] = []
+  for (const item of candidates) {
+    const cleaned = normalizeMeaning(item)
+    if (!cleaned) continue
+    if (sameMeaning(cleaned, contextual)) continue
+    if (unique.some((entry) => sameMeaning(entry, cleaned))) continue
+    unique.push(cleaned)
+    if (unique.length >= MAX_ALTERNATIVE_MEANINGS) break
+  }
+  return unique
 }
 
 async function requestTranslation(
@@ -117,11 +151,22 @@ function markWordInSentence(word: string, sentence: string): { query: string } |
 }
 
 function extractMarkedTranslation(value: string): string | null {
-  const match = value.match(MARK_IN_RESULT)
+  MARK_IN_RESULT.lastIndex = 0
+  const match = MARK_IN_RESULT.exec(value)
   if (!match) return null
   const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim()
   const cleaned = normalizeMeaning(raw)
   return cleaned || null
+}
+
+function stripMarkers(value: string): string {
+  return value
+    .replace(MARK_IN_RESULT, (_, a: string | undefined, b: string | undefined, c: string | undefined) =>
+      (a ?? b ?? c ?? '').trim(),
+    )
+    .replace(ANY_MARK, '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function normalizeContext(context: string | undefined, word: string): string | undefined {
@@ -136,7 +181,8 @@ function normalizeContext(context: string | undefined, word: string): string | u
 function cacheKey(text: string, context?: string): string {
   const base = text.toLowerCase()
   if (!context) return base
-  return `${base}|ctx:${context.toLowerCase()}`
+  // Versioned so older caches without sentenceTranslation are refreshed.
+  return `${base}|ctx2:${context.toLowerCase()}`
 }
 
 function sameMeaning(a: string, b: string): boolean {

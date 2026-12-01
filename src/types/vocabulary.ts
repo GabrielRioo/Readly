@@ -20,6 +20,7 @@ export interface TranslationCacheRecord {
   key: string
   translation: string
   meanings?: string[]
+  sentenceTranslation?: string
   createdAt: number
 }
 

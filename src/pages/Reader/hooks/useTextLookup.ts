@@ -14,6 +14,7 @@ export function useTextLookup() {
   const [request, setRequest] = useState<LookupRequest | null>(null)
   const [translation, setTranslation] = useState<string | null>(null)
   const [meanings, setMeanings] = useState<string[]>([])
+  const [sentenceTranslation, setSentenceTranslation] = useState<string | null>(null)
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
@@ -29,6 +30,7 @@ export function useTextLookup() {
         if (!active) return
         setTranslation(value.translation)
         setMeanings(value.meanings)
+        setSentenceTranslation(value.sentenceTranslation ?? null)
         setStatus('ready')
       })
       .catch((caught: unknown) => {
@@ -68,6 +70,7 @@ export function useTextLookup() {
     setStatus('loading')
     setTranslation(null)
     setMeanings([])
+    setSentenceTranslation(null)
     setError(null)
     setSaved(Boolean(options?.saved))
     setEntryId(options?.entryId ?? null)
@@ -77,6 +80,7 @@ export function useTextLookup() {
     setRequest({ text: entry.source, origin: 'vocabulary', entryId: entry.id })
     setTranslation(entry.translation)
     setMeanings([])
+    setSentenceTranslation(null)
     setStatus('ready')
     setError(null)
     setSaved(true)
@@ -87,6 +91,7 @@ export function useTextLookup() {
     setRequest(null)
     setTranslation(null)
     setMeanings([])
+    setSentenceTranslation(null)
     setError(null)
     setStatus('idle')
     setSaved(false)
@@ -98,6 +103,7 @@ export function useTextLookup() {
     request,
     translation,
     meanings,
+    sentenceTranslation,
     status,
     error,
     saved,

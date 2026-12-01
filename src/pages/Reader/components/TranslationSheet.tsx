@@ -14,6 +14,7 @@ export function TranslationSheet({
   theme,
   translation,
   meanings,
+  sentenceTranslation,
   status,
   error,
   saved,
@@ -28,6 +29,7 @@ export function TranslationSheet({
   theme: ReaderTheme
   translation: string | null
   meanings: string[]
+  sentenceTranslation: string | null
   status: 'idle' | 'loading' | 'ready' | 'error'
   error: string | null
   saved: boolean
@@ -40,7 +42,7 @@ export function TranslationSheet({
   onBookmark: () => void
 }) {
   const sheetRef = useRef<HTMLDivElement>(null)
-  const showMeanings = meanings.length > 1
+  const isWordContext = Boolean(sentenceTranslation)
   const [popupPos, setPopupPos] = useState({ top: 72, left: POPUP_MARGIN })
 
   useEffect(() => {
@@ -90,7 +92,7 @@ export function TranslationSheet({
     }
 
     setPopupPos({ top, left })
-  }, [placement, anchorRect, status, translation, meanings, error])
+  }, [placement, anchorRect, status, translation, meanings, sentenceTranslation, error])
 
   const surface =
     theme.id === 'black'
@@ -100,7 +102,7 @@ export function TranslationSheet({
   const sharedSx = {
     ...surface,
     boxShadow: placement === 'popup' ? '0 12px 36px rgba(0,0,0,0.22)' : '0 -8px 30px rgba(0,0,0,0.12)',
-    maxHeight: placement === 'popup' ? '42vh' : '40vh',
+    maxHeight: placement === 'popup' ? '48vh' : '44vh',
     overflow: 'auto',
     px: 2,
     pt: 1.5,
@@ -140,7 +142,7 @@ export function TranslationSheet({
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <Typography variant="body2" sx={{ flex: 1, opacity: 0.7 }}>
-          {showMeanings ? 'Palavra · significados' : 'Seleção · inglês → português'}
+          {isWordContext ? 'Palavra · neste contexto' : 'Seleção · inglês → português'}
         </Typography>
         <IconButton aria-label="Fechar tradução" onClick={onClose} sx={{ color: 'inherit' }}>
           <CloseIcon />
@@ -148,17 +150,36 @@ export function TranslationSheet({
       </Box>
       {status === 'loading' && <CircularProgress size={22} />}
       {status === 'error' && <Typography color="error">{error}</Typography>}
-      {status === 'ready' && translation && !showMeanings && (
-        <Typography sx={{ fontSize: 18, mb: 1.5 }}>{translation}</Typography>
-      )}
-      {status === 'ready' && showMeanings && (
-        <Box component="ul" sx={{ m: 0, mb: 1.5, pl: 2.25 }}>
-          {meanings.map((meaning) => (
-            <Typography key={meaning} component="li" sx={{ fontSize: 17, mb: 0.5 }}>
-              {meaning}
-            </Typography>
-          ))}
-        </Box>
+      {status === 'ready' && translation && (
+        <>
+          <Typography sx={{ fontSize: 20, fontWeight: 600, mb: sentenceTranslation || meanings.length ? 1 : 1.5 }}>
+            {translation}
+          </Typography>
+          {sentenceTranslation && (
+            <Box sx={{ mb: meanings.length ? 1.25 : 1.5 }}>
+              <Typography variant="body2" sx={{ opacity: 0.65, mb: 0.35 }}>
+                Frase
+              </Typography>
+              <Typography sx={{ fontSize: 15, lineHeight: 1.45, opacity: 0.9 }}>
+                {sentenceTranslation}
+              </Typography>
+            </Box>
+          )}
+          {meanings.length > 0 && (
+            <Box sx={{ mb: 1.5 }}>
+              <Typography variant="body2" sx={{ opacity: 0.65, mb: 0.35 }}>
+                Outros significados
+              </Typography>
+              <Box component="ul" sx={{ m: 0, pl: 2.25 }}>
+                {meanings.map((meaning) => (
+                  <Typography key={meaning} component="li" sx={{ fontSize: 16, mb: 0.35, opacity: 0.88 }}>
+                    {meaning}
+                  </Typography>
+                ))}
+              </Box>
+            </Box>
+          )}
+        </>
       )}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <Button variant="outlined" onClick={onSpeak} sx={{ color: 'inherit', borderColor: 'currentColor' }}>
