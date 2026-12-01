@@ -36,23 +36,102 @@ html[data-app-theme="black"] body {
 
 html[data-app-theme="kindle"] body {
   color-scheme: light;
-  background: #ebe8e0;
-  color: #1a1a1a;
+  background: #e7e4db;
+  color: #2a2a2a;
 }
 
-html[data-app-theme="kindle"] .library-surface img,
-html[data-app-theme="kindle"] .reader-lookup-mark {
-  filter: grayscale(1) contrast(1.06);
+/* Soft paper grain — approximates matte e-ink, not glossy glass. */
+html[data-app-theme="kindle"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.045;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+}
+
+html[data-app-theme="kindle"] .library-surface img {
+  filter: grayscale(1) contrast(1.05) brightness(0.98);
 }
 
 html[data-app-theme="kindle"] .app-shell .MuiBottomNavigation-root {
-  background: #f3f1ea !important;
-  border-top: 1px solid #c9c5bb !important;
+  background: #efece4 !important;
+  border-top: 1px solid #c7c3b8 !important;
   backdrop-filter: none;
 }
 
 html[data-app-theme="kindle"] .MuiOutlinedInput-root {
-  background: #f3f1ea;
+  background: #efece4;
+}
+
+html[data-app-theme="kindle"] .reader-surface {
+  background-color: #efece4;
+  transition: none;
+}
+
+/* Warm matte wash over chrome (not on glyphs — avoids soft/blurry text). */
+html[data-app-theme="kindle"] .reader-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(235, 220, 180, 0.07), rgba(210, 200, 170, 0.05));
+  mix-blend-mode: multiply;
+}
+
+html[data-app-theme="kindle"] .reader-html {
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  letter-spacing: 0.012em;
+  word-spacing: 0.02em;
+  font-weight: 450;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+  font-feature-settings: "kern" 1, "liga" 1, "onum" 0;
+}
+
+html[data-app-theme="kindle"] .reader-html p {
+  margin: 0 0 0.95em;
+}
+
+html[data-app-theme="kindle"] .reader-page-start-label {
+  letter-spacing: 0.16em;
+  opacity: 0.38;
+}
+
+html[data-app-theme="kindle"] .reader-lookup-mark {
+  background: rgba(42, 42, 42, 0.14);
+  border-radius: 0;
+}
+
+html[data-app-theme="kindle"] .reader-bookmark-mark {
+  background: rgba(42, 42, 42, 0.08);
+  box-shadow: inset 0.2em 0 0 #3d3d3d;
+  border-radius: 0;
+}
+
+html[data-app-theme="kindle"] .reader-vocab-mark {
+  background: rgba(74, 70, 60, 0.16);
+  box-shadow: inset 0 -0.1em 0 rgba(74, 70, 60, 0.55);
+  border-radius: 0;
+}
+
+html[data-app-theme="kindle"] .reader-vocab-mark-focus {
+  outline-color: rgba(42, 42, 42, 0.45);
+}
+
+html[data-app-theme="kindle"] .fade-up,
+html[data-app-theme="kindle"] .translation-sheet,
+html[data-app-theme="kindle"] .translation-sheet-popup {
+  animation: none;
 }
 
 .library-surface {
@@ -66,6 +145,7 @@ select {
 }
 
 .reader-surface {
+  position: relative;
   transition: background-color 240ms ease, color 240ms ease;
   overscroll-behavior: none;
   /* Keep auto: pan-y steals vertical/diagonal selection drags on mobile and

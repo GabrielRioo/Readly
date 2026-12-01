@@ -32,7 +32,7 @@ export function AppShell() {
           bottom: 0,
           borderTop: '1px solid',
           borderColor: 'divider',
-          bgcolor: kindle ? '#f3f1ea' : 'background.paper',
+          bgcolor: kindle ? '#efece4' : 'background.paper',
           backgroundImage: 'none',
           backdropFilter: kindle ? 'none' : 'blur(10px)',
           pb: 'env(safe-area-inset-bottom)',

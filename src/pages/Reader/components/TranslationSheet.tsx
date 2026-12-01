@@ -94,14 +94,24 @@ export function TranslationSheet({
     setPopupPos({ top, left })
   }, [placement, anchorRect, status, translation, meanings, sentenceTranslation, error])
 
+  const isKindle = theme.id === 'kindle'
   const surface =
     theme.id === 'black'
       ? { background: theme.sheet, color: theme.text }
-      : { background: theme.sheet, color: '#1a1f1c' }
+      : { background: theme.sheet, color: theme.text }
+
+  const softShadow = isKindle
+    ? placement === 'popup'
+      ? '0 1px 0 rgba(0,0,0,0.12), 0 8px 20px rgba(0,0,0,0.08)'
+      : '0 -1px 0 rgba(0,0,0,0.1)'
+    : placement === 'popup'
+      ? '0 12px 36px rgba(0,0,0,0.22)'
+      : '0 -8px 30px rgba(0,0,0,0.12)'
 
   const sharedSx = {
     ...surface,
-    boxShadow: placement === 'popup' ? '0 12px 36px rgba(0,0,0,0.22)' : '0 -8px 30px rgba(0,0,0,0.12)',
+    boxShadow: softShadow,
+    border: isKindle ? `1px solid ${theme.muted}44` : undefined,
     maxHeight: placement === 'popup' ? '48vh' : '44vh',
     overflow: 'auto',
     px: 2,
@@ -117,19 +127,19 @@ export function TranslationSheet({
           top: popupPos.top,
           left: popupPos.left,
           width: `min(${POPUP_WIDTH}px, calc(100vw - ${POPUP_MARGIN * 2}px))`,
-          borderRadius: '16px',
-          boxShadow: '0 12px 36px rgba(0,0,0,0.22)',
+          borderRadius: isKindle ? '10px' : '16px',
+          boxShadow: softShadow,
         }
       : placement === 'top'
         ? {
             flexShrink: 0,
-            borderRadius: '0 0 18px 18px',
-            boxShadow: '0 8px 30px rgba(0,0,0,0.12)',
+            borderRadius: isKindle ? '0 0 10px 10px' : '0 0 18px 18px',
+            boxShadow: softShadow,
           }
         : {
             flexShrink: 0,
-            borderRadius: '18px 18px 0 0',
-            boxShadow: '0 -8px 30px rgba(0,0,0,0.12)',
+            borderRadius: isKindle ? '10px 10px 0 0' : '18px 18px 0 0',
+            boxShadow: softShadow,
           }
 
   return (

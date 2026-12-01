@@ -51,13 +51,14 @@ export const readerThemes: Record<ReaderThemeId, ReaderTheme> = {
   kindle: {
     id: 'kindle',
     label: 'Kindle',
-    background: '#f3f1ea',
-    text: '#1a1a1a',
-    muted: '#5a5a5a',
-    accent: '#1a1a1a',
-    vocab: '#5c4a32',
-    sheet: '#ebe8e0',
-    selection: 'rgba(0, 0, 0, 0.16)',
+    // Soft paper + charcoal ink (easier on emissive screens than pure #000/#fff).
+    background: '#efece4',
+    text: '#2a2a2a',
+    muted: '#6a675f',
+    accent: '#3d3d3d',
+    vocab: '#4a463c',
+    sheet: '#e7e4db',
+    selection: 'rgba(42, 42, 42, 0.14)',
   },
 }
 

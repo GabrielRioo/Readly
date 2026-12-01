@@ -405,6 +405,7 @@ export function ReaderPage() {
           html={section.html}
           fontSize={preferences.fontSize}
           lineHeight={preferences.lineHeight}
+          kindle={theme.id === 'kindle'}
           bookmark={sectionBookmark}
           vocabulary={vocabulary.entries}
           focusVocabularyId={focusVocabularyId}

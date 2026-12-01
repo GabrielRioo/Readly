@@ -16,12 +16,13 @@ export const ReaderBody = forwardRef<
     html: string
     fontSize: number
     lineHeight: number
+    kindle?: boolean
     bookmark: ReadingBookmark | null
     vocabulary: VocabularyRecord[]
     focusVocabularyId?: string | null
   }
 >(function ReaderBody(
-  { html, fontSize, lineHeight, bookmark, vocabulary, focusVocabularyId },
+  { html, fontSize, lineHeight, kindle = false, bookmark, vocabulary, focusVocabularyId },
   ref,
 ) {
   const localRef = useRef<HTMLDivElement | null>(null)
@@ -56,10 +57,10 @@ export const ReaderBody = forwardRef<
   return (
     <Box
       sx={{
-        maxWidth: 680,
+        maxWidth: kindle ? 640 : 680,
         mx: 'auto',
-        px: 2.5,
-        pt: 2,
+        px: kindle ? { xs: 2.75, sm: 4 } : 2.5,
+        pt: kindle ? 2.5 : 2,
         pb: 4,
       }}
     >
@@ -76,9 +77,10 @@ export const ReaderBody = forwardRef<
         className="reader-html fade-up"
         lang="en"
         sx={{
-          fontFamily: '"Literata Variable", "Iowan Old Style", Palatino, serif',
+          fontFamily: '"Literata Variable", "Iowan Old Style", Palatino, Georgia, serif',
           fontSize,
-          lineHeight,
+          // Kindle defaults feel more open; keep user preference as the base.
+          lineHeight: kindle ? Math.max(lineHeight, 1.7) : lineHeight,
         }}
         dangerouslySetInnerHTML={{ __html: html }}
       />

@@ -64,7 +64,10 @@ export function SettingsPage() {
         </RadioGroup>
         {preferences.theme === 'kindle' && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            Fundo claro de papel, texto preto e capas em cinza — como um Kindle.
+            O mais próximo possível de um Kindle neste aparelho: papel fosco, tinta cinza-carvão,
+            tipografia serifada justificada, marcas em escala de cinza e menos azul na tela. Não
+            substitui E Ink, mas reduz o cansaço em sessões longas. Dica: baixe o brilho e use luz
+            quente do sistema.
           </Typography>
         )}
       </Box>

@@ -88,18 +88,18 @@ export const blackAppTheme = buildTheme(
   'dark',
 )
 
-/** E-ink Kindle look: warm paper, pure black ink, no color accents. */
+/** E-ink Kindle look: warm paper, charcoal ink, flat grayscale chrome. */
 export const kindleAppTheme = buildTheme(
   {
-    primary: { main: '#1a1a1a', contrastText: '#f3f1ea' },
-    secondary: { main: '#5a5a5a' },
-    divider: '#c9c5bb',
-    background: { default: '#ebe8e0', paper: '#f3f1ea' },
-    text: { primary: '#1a1a1a', secondary: '#4f4f4f' },
+    primary: { main: '#2a2a2a', contrastText: '#efece4' },
+    secondary: { main: '#6a675f' },
+    divider: '#c7c3b8',
+    background: { default: '#e7e4db', paper: '#efece4' },
+    text: { primary: '#2a2a2a', secondary: '#5c594f' },
     action: {
-      active: '#1a1a1a',
-      hover: 'rgba(0, 0, 0, 0.06)',
-      selected: 'rgba(0, 0, 0, 0.1)',
+      active: '#2a2a2a',
+      hover: 'rgba(42, 42, 42, 0.06)',
+      selected: 'rgba(42, 42, 42, 0.1)',
     },
   },
   'none',
@@ -108,26 +108,26 @@ export const kindleAppTheme = buildTheme(
     MuiBottomNavigation: {
       styleOverrides: {
         root: {
-          backgroundColor: '#f3f1ea',
-          borderTop: '1px solid #c9c5bb',
+          backgroundColor: '#efece4',
+          borderTop: '1px solid #c7c3b8',
         },
       },
     },
     MuiBottomNavigationAction: {
       styleOverrides: {
         root: {
-          color: '#5a5a5a',
-          '&.Mui-selected': { color: '#1a1a1a' },
+          color: '#6a675f',
+          '&.Mui-selected': { color: '#2a2a2a' },
         },
       },
     },
     MuiOutlinedInput: {
       styleOverrides: {
         root: {
-          backgroundColor: '#f3f1ea',
-          '& .MuiOutlinedInput-notchedOutline': { borderColor: '#bdb9af' },
-          '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#8f8b82' },
-          '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#1a1a1a' },
+          backgroundColor: '#efece4',
+          '& .MuiOutlinedInput-notchedOutline': { borderColor: '#b8b4a8' },
+          '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#8a867b' },
+          '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#2a2a2a' },
         },
       },
     },
@@ -136,13 +136,13 @@ export const kindleAppTheme = buildTheme(
         root: { minHeight: 44, textTransform: 'none', fontWeight: 600 },
         contained: {
           boxShadow: 'none',
-          backgroundColor: '#1a1a1a',
-          color: '#f3f1ea',
-          '&:hover': { backgroundColor: '#000', boxShadow: 'none' },
+          backgroundColor: '#2a2a2a',
+          color: '#efece4',
+          '&:hover': { backgroundColor: '#1a1a1a', boxShadow: 'none' },
         },
         outlined: {
-          borderColor: '#bdb9af',
-          color: '#1a1a1a',
+          borderColor: '#b8b4a8',
+          color: '#2a2a2a',
         },
       },
     },
@@ -151,9 +151,20 @@ export const kindleAppTheme = buildTheme(
         root: {
           width: 44,
           height: 44,
-          color: '#1a1a1a',
-          borderColor: '#bdb9af',
+          color: '#2a2a2a',
+          borderColor: '#b8b4a8',
         },
+      },
+    },
+    MuiAlert: {
+      styleOverrides: {
+        root: {
+          borderRadius: 10,
+          backgroundColor: '#e7e4db',
+          color: '#2a2a2a',
+          border: '1px solid #c7c3b8',
+        },
+        standard: { backgroundColor: '#e7e4db', color: '#2a2a2a' },
       },
     },
   },
