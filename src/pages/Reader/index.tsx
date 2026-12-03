@@ -1,5 +1,5 @@
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { usePreferences } from '../../hooks/usePreferences.ts'
 import { useSpeech } from '../../hooks/useSpeech.ts'
@@ -9,8 +9,10 @@ import {
   findVocabularyEntry,
   getVocabularyEntry,
   saveVocabularyEntry,
+  updateVocabularyContext,
 } from '../../services/vocabularyStorage.ts'
 import { nextReaderTheme, readerThemes } from '../../theme/readerThemes.ts'
+import type { ReadingRulerMode } from '../../types/preferences.ts'
 import type { ReaderNavigationState } from '../../types/readerNavigation.ts'
 import type { VocabularyRecord } from '../../types/vocabulary.ts'
 import { hasVocabularyLocation } from '../../types/vocabulary.ts'
@@ -21,22 +23,30 @@ import {
   getVocabularyMarkRect,
   highlightSelectionIn,
   promoteLookupToBookmark,
+  readerPlainText,
   scrollToBookmarkMark,
   scrollToVocabularyMark,
   sentenceAroundLookup,
+  sentenceAroundVocabulary,
+  textLineSpanAtOffset,
   vocabularyIdFromTarget,
 } from '../../utils/readerDom.ts'
+import { alignNormalizedToRaw, rawSpanFromNormalized } from '../../utils/speechAlign.ts'
 import { formatPercent } from '../../utils/text.ts'
 import { AudioBar } from './components/AudioBar.tsx'
 import { ReaderBody } from './components/ReaderBody.tsx'
 import { ReaderFooter } from './components/ReaderFooter.tsx'
 import { ReaderToolbar } from './components/ReaderToolbar.tsx'
+import { ReadingRuler } from './components/ReadingRuler.tsx'
 import { TranslationSheet } from './components/TranslationSheet.tsx'
+import { TtsHighlightOverlay } from './components/TtsHighlightOverlay.tsx'
 import { useReaderDocument } from './hooks/useReaderDocument.ts'
 import { useReadingScroll } from './hooks/useReadingScroll.ts'
 import { useSectionVocabulary } from './hooks/useSectionVocabulary.ts'
 import { useTextGestures } from './hooks/useTextGestures.ts'
 import { useTextLookup } from './hooks/useTextLookup.ts'
+
+const rulerCycle: ReadingRulerMode[] = ['off', 'bar', 'focus']
 
 export function ReaderPage() {
   const { bookId } = useParams()
@@ -140,12 +150,22 @@ export function ReaderPage() {
       const body = bodyRef.current
       setLookupAnchor(body ? getVocabularyMarkRect(body, entryId) : null)
       const entry = vocabulary.entries.find((item) => item.id === entryId)
+      const contextFromDom =
+        body && shouldUseSentenceContext(entry?.source ?? '')
+          ? sentenceAroundVocabulary(body, entryId)
+          : null
+
       if (entry) {
-        lookup.openSaved(entry)
+        lookup.openSaved(entry, { context: contextFromDom ?? entry.context })
         return
       }
       void getVocabularyEntry(entryId).then((found) => {
-        if (found) lookup.openSaved(found)
+        if (!found) return
+        const liveContext =
+          body && shouldUseSentenceContext(found.source)
+            ? sentenceAroundVocabulary(body, entryId)
+            : null
+        lookup.openSaved(found, { context: liveContext ?? found.context })
       })
     }
 
@@ -190,7 +210,11 @@ export function ReaderPage() {
         const scroller = scrollerRef.current
         const body = bodyRef.current
         if (scroller && body) scrollToVocabularyMark(scroller, body, entry.id)
-        lookup.openSaved(entry)
+        const liveContext =
+          body && shouldUseSentenceContext(entry.source)
+            ? sentenceAroundVocabulary(body, entry.id)
+            : null
+        lookup.openSaved(entry, { context: liveContext ?? entry.context })
         if (scroller) {
           const max = scroller.scrollHeight - scroller.clientHeight
           const ratio = max <= 0 ? 1 : scroller.scrollTop / max
@@ -214,13 +238,74 @@ export function ReaderPage() {
     vocabulary.status,
   ])
 
+  useEffect(() => {
+    if (lookup.status !== 'ready' || !lookup.saved || !lookup.entryId) return
+    if (!lookup.request?.context) return
+    void updateVocabularyContext(
+      lookup.entryId,
+      lookup.request.context,
+      lookup.sentenceTranslation ?? undefined,
+    ).then((updated) => {
+      if (updated) vocabulary.upsertLocal(updated)
+    })
+  }, [
+    lookup.entryId,
+    lookup.request?.context,
+    lookup.saved,
+    lookup.sentenceTranslation,
+    lookup.status,
+    vocabulary.upsertLocal,
+  ])
+
   const themeStyle = {
     background: theme.background,
     color: theme.text,
     '--reader-selection': theme.selection,
     '--reader-bookmark': theme.accent,
     '--reader-vocab': theme.vocab,
+    '--reader-tts': theme.accent,
   }
+
+  const ttsDomSpans = useMemo(() => {
+    const mode = preferences.ttsFollowMode
+    if (mode === 'off' || speech.status === 'idle') return null
+    const body = bodyRef.current
+    if (!body) return null
+    const raw = readerPlainText(body)
+    const aligned = alignNormalizedToRaw(raw)
+
+    if (mode === 'line') {
+      const focusNorm =
+        speech.highlightEnd > speech.highlightStart
+          ? Math.max(speech.highlightStart, speech.highlightEnd - 1)
+          : speech.chunkStart
+      const focusRaw = rawSpanFromNormalized(aligned.map, focusNorm, focusNorm + 1)
+      const line = focusRaw ? textLineSpanAtOffset(body, focusRaw.start) : null
+      if (!line) return null
+      return { mode, chunk: null, spoken: line }
+    }
+
+    const chunk =
+      speech.chunkEnd > speech.chunkStart
+        ? rawSpanFromNormalized(aligned.map, speech.chunkStart, speech.chunkEnd)
+        : null
+    const spoken =
+      speech.highlightEnd > speech.highlightStart
+        ? rawSpanFromNormalized(aligned.map, speech.highlightStart, speech.highlightEnd)
+        : null
+    if (!chunk && !spoken) return null
+    return { mode, chunk, spoken }
+  }, [
+    preferences.ttsFollowMode,
+    speech.chunkEnd,
+    speech.chunkStart,
+    speech.highlightEnd,
+    speech.highlightStart,
+    speech.spokenText,
+    speech.status,
+    reader.section?.index,
+    reader.sectionStatus,
+  ])
 
   if (reader.status === 'loading') {
     return (
@@ -266,7 +351,11 @@ export function ReaderPage() {
   function toggleChapterAudio() {
     if (speech.status === 'playing') speech.pause()
     else if (speech.status === 'paused') speech.resume()
-    else void speech.speak(section.text)
+    else {
+      const plain = readerPlainText(bodyRef.current)
+      const aligned = alignNormalizedToRaw(plain)
+      void speech.speak(aligned.normalized || section.text)
+    }
   }
 
   function moveTo(index: number) {
@@ -329,6 +418,12 @@ export function ReaderPage() {
           }
         : undefined
 
+    const context =
+      lookup.request.context ||
+      (body && shouldUseSentenceContext(lookup.request.text)
+        ? sentenceAroundLookup(body) ?? undefined
+        : undefined)
+
     try {
       const saved: VocabularyRecord = await saveVocabularyEntry({
         source: lookup.request.text,
@@ -336,6 +431,8 @@ export function ReaderPage() {
         bookId: book.id,
         bookTitle: book.title,
         location,
+        context,
+        contextTranslation: lookup.sentenceTranslation ?? undefined,
       })
       clearLookupHighlight(body)
       vocabulary.upsertLocal(saved)
@@ -374,41 +471,85 @@ export function ReaderPage() {
         title={book.title}
         theme={theme}
         playing={speech.status === 'playing'}
+        rulerMode={preferences.readingRuler}
         onBack={() => {
           speech.stop()
           navigate('/')
         }}
         onToggleSpeech={toggleChapterAudio}
         onTheme={() => update({ theme: nextReaderTheme(preferences.theme) })}
+        onCycleRuler={() => {
+          const index = rulerCycle.indexOf(preferences.readingRuler)
+          const next = rulerCycle[(index + 1) % rulerCycle.length] ?? 'off'
+          update({ readingRuler: next })
+        }}
       />
       {translationPlacement === 'top' && translationPanel}
       <Box
-        ref={scrollerRef}
         sx={{
+          position: 'relative',
           flex: 1,
-          overflow: 'auto',
           minHeight: 0,
-          overscrollBehavior: 'none',
-          WebkitOverflowScrolling: 'touch',
+          display: 'flex',
+          flexDirection: 'column',
         }}
       >
-        {reader.sectionStatus === 'loading' && (
-          <Typography sx={{ px: 2.5, pt: 2, color: theme.muted }}>Abrindo trecho…</Typography>
-        )}
-        {reader.error && (
-          <Typography sx={{ px: 2.5, pt: 2 }} color="error">
-            {reader.error}
-          </Typography>
-        )}
-        <ReaderBody
-          ref={bodyRef}
-          html={section.html}
-          fontSize={preferences.fontSize}
-          lineHeight={preferences.lineHeight}
-          kindle={theme.id === 'kindle'}
-          bookmark={sectionBookmark}
-          vocabulary={vocabulary.entries}
-          focusVocabularyId={focusVocabularyId}
+        <Box
+          ref={scrollerRef}
+          sx={{
+            flex: 1,
+            overflow: 'auto',
+            minHeight: 0,
+            overscrollBehavior: 'none',
+            WebkitOverflowScrolling: 'touch',
+            position: 'relative',
+          }}
+        >
+          {reader.sectionStatus === 'loading' && (
+            <Typography sx={{ px: 2.5, pt: 2, color: theme.muted }}>Abrindo trecho…</Typography>
+          )}
+          {reader.error && (
+            <Typography sx={{ px: 2.5, pt: 2 }} color="error">
+              {reader.error}
+            </Typography>
+          )}
+          <ReaderBody
+            ref={bodyRef}
+            html={section.html}
+            fontSize={preferences.fontSize}
+            lineHeight={preferences.lineHeight}
+            kindle={theme.id === 'kindle'}
+            bookmark={sectionBookmark}
+            vocabulary={vocabulary.entries}
+            focusVocabularyId={focusVocabularyId}
+          />
+          <TtsHighlightOverlay
+            bodyRef={bodyRef}
+            scrollerRef={scrollerRef}
+            active={Boolean(ttsDomSpans) && speech.status !== 'idle'}
+            chunkStart={ttsDomSpans?.chunk?.start ?? 0}
+            chunkLength={ttsDomSpans?.chunk?.length ?? 0}
+            spokenStart={ttsDomSpans?.spoken?.start ?? 0}
+            spokenLength={ttsDomSpans?.spoken?.length ?? 0}
+            chunkColor={
+              ttsDomSpans?.mode === 'line'
+                ? 'transparent'
+                : theme.id === 'kindle'
+                  ? 'rgba(42, 42, 42, 0.08)'
+                  : `color-mix(in srgb, ${theme.accent} 12%, transparent)`
+            }
+            spokenColor={
+              theme.id === 'kindle'
+                ? 'rgba(42, 42, 42, 0.2)'
+                : `color-mix(in srgb, ${theme.accent} 34%, transparent)`
+            }
+          />
+        </Box>
+        <ReadingRuler
+          scrollerRef={scrollerRef}
+          mode={preferences.readingRuler}
+          handle={preferences.readingRulerHandle}
+          accent={theme.accent}
         />
       </Box>
       {speech.error && (

@@ -5,6 +5,7 @@ import { AppErrorBoundary } from './components/AppErrorBoundary.tsx'
 import { AppShell } from './components/AppShell.tsx'
 import { AppThemeProvider } from './components/AppThemeProvider.tsx'
 import { PreferencesProvider } from './components/PreferencesProvider.tsx'
+import { FlashCardsPage } from './pages/FlashCards/index.tsx'
 import { LibraryPage } from './pages/Library/index.tsx'
 import { SettingsPage } from './pages/Settings/index.tsx'
 import { VocabularyPage } from './pages/Vocabulary/index.tsx'
@@ -21,6 +22,7 @@ export function App() {
               <Route element={<AppShell />}>
                 <Route path="/" element={<LibraryPage />} />
                 <Route path="/vocabulary" element={<VocabularyPage />} />
+                <Route path="/flashcards" element={<FlashCardsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>
               <Route

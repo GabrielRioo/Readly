@@ -1,4 +1,12 @@
-import { Alert, Box, FormControlLabel, Radio, RadioGroup, Slider, Typography } from '@mui/material'
+import {
+  Alert,
+  Box,
+  FormControlLabel,
+  Radio,
+  RadioGroup,
+  Slider,
+  Typography,
+} from '@mui/material'
 import { usePreferences } from '../../hooks/usePreferences.ts'
 import { speechRates } from '../../services/preferencesStorage.ts'
 import {
@@ -9,8 +17,14 @@ import {
 } from '../../services/ttsService.ts'
 import { readerThemeIds, readerThemes, type ReaderThemeId } from '../../theme/readerThemes.ts'
 import {
+  readingRulerHandles,
+  readingRulerModes,
+  ttsFollowModes,
   translationPlacements,
+  type ReadingRulerHandle,
+  type ReadingRulerMode,
   type TranslationPlacement,
+  type TtsFollowMode,
 } from '../../types/preferences.ts'
 import { useEnglishVoices } from './hooks/useEnglishVoices.ts'
 
@@ -18,6 +32,24 @@ const placementLabels: Record<TranslationPlacement, string> = {
   popup: 'Popup perto da palavra',
   top: 'Em cima (abaixo da barra)',
   bottom: 'Embaixo (acima do rodapé)',
+}
+
+const rulerLabels: Record<ReadingRulerMode, string> = {
+  off: 'Desligada',
+  bar: 'Barra transparente',
+  focus: 'Foco (escurece o resto da página)',
+}
+
+const rulerHandleLabels: Record<ReadingRulerHandle, string> = {
+  left: 'Botão à esquerda',
+  right: 'Botão à direita',
+  none: 'Sem botão (arraste a própria régua)',
+}
+
+const ttsFollowLabels: Record<TtsFollowMode, string> = {
+  off: 'Sem acompanhamento de leitura',
+  full: 'Acompanhamento completo (karaoke)',
+  line: 'Parcial — só a linha atual',
 }
 
 export function SettingsPage() {
@@ -122,7 +154,72 @@ export function SettingsPage() {
 
       <Box>
         <Typography variant="h2" sx={{ mb: 1 }}>
+          Régua de leitura
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 1 }}>
+          Ajuda a não perder a linha. No leitor, o ícone de régua também alterna o modo.
+        </Typography>
+        <RadioGroup
+          value={preferences.readingRuler}
+          onChange={(event) => update({ readingRuler: event.target.value as ReadingRulerMode })}
+        >
+          {readingRulerModes.map((mode) => (
+            <FormControlLabel
+              key={mode}
+              value={mode}
+              control={<Radio />}
+              label={rulerLabels[mode]}
+            />
+          ))}
+        </RadioGroup>
+        {preferences.readingRuler !== 'off' && (
+          <>
+            <Typography color="text.secondary" sx={{ mt: 1.5, mb: 1 }}>
+              Como arrastar a régua
+            </Typography>
+            <RadioGroup
+              value={preferences.readingRulerHandle}
+              onChange={(event) =>
+                update({ readingRulerHandle: event.target.value as ReadingRulerHandle })
+              }
+            >
+              {readingRulerHandles.map((handle) => (
+                <FormControlLabel
+                  key={handle}
+                  value={handle}
+                  control={<Radio />}
+                  label={rulerHandleLabels[handle]}
+                />
+              ))}
+            </RadioGroup>
+          </>
+        )}
+      </Box>
+
+      <Box>
+        <Typography variant="h2" sx={{ mb: 1 }}>
           Áudio
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 1 }}>
+          Enquanto a voz lê o capítulo, como destacar o texto.
+        </Typography>
+        <RadioGroup
+          value={preferences.ttsFollowMode}
+          onChange={(event) => update({ ttsFollowMode: event.target.value as TtsFollowMode })}
+          sx={{ mb: 1.5 }}
+        >
+          {ttsFollowModes.map((mode) => (
+            <FormControlLabel
+              key={mode}
+              value={mode}
+              control={<Radio />}
+              label={ttsFollowLabels[mode]}
+            />
+          ))}
+        </RadioGroup>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          No modo completo, vozes locais em inglês costumam sincronizar melhor. Na voz online o Google
+          não envia o tempo de cada palavra — o app estima pelo áudio.
         </Typography>
         <Typography id="rate-label">Velocidade: {preferences.speechRate}x</Typography>
         <Slider

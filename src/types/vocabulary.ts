@@ -14,7 +14,24 @@ export interface VocabularyRecord {
   sectionIndex?: number
   startOffset?: number
   length?: number
+  /** English sentence around the saved term, for review context. */
+  context?: string
+  /** Portuguese rendering of that sentence. */
+  contextTranslation?: string
+  /** SM-2 ease factor (default 2.5). */
+  easeFactor?: number
+  /** Current interval in days. */
+  intervalDays?: number
+  /** Successful reviews in a row. */
+  repetitions?: number
+  /** Next review due (epoch ms). */
+  dueAt?: number
+  /** Failed reviews count. */
+  lapses?: number
+  lastReviewedAt?: number
 }
+
+export type FlashcardGrade = 'again' | 'hard' | 'good' | 'easy'
 
 export interface TranslationCacheRecord {
   key: string

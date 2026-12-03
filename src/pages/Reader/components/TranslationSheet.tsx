@@ -158,13 +158,18 @@ export function TranslationSheet({
           <CloseIcon />
         </IconButton>
       </Box>
-      {status === 'loading' && <CircularProgress size={22} />}
+      {status === 'loading' && !translation && <CircularProgress size={22} />}
       {status === 'error' && <Typography color="error">{error}</Typography>}
-      {status === 'ready' && translation && (
+      {(status === 'ready' || (status === 'loading' && translation)) && translation && (
         <>
           <Typography sx={{ fontSize: 20, fontWeight: 600, mb: sentenceTranslation || meanings.length ? 1 : 1.5 }}>
             {translation}
           </Typography>
+          {status === 'loading' && (
+            <Typography variant="body2" sx={{ opacity: 0.65, mb: 1 }}>
+              Atualizando contexto…
+            </Typography>
+          )}
           {sentenceTranslation && (
             <Box sx={{ mb: meanings.length ? 1.25 : 1.5 }}>
               <Typography variant="body2" sx={{ opacity: 0.65, mb: 0.35 }}>

@@ -234,6 +234,18 @@ select {
   outline-offset: 2px;
 }
 
+.tts-highlight-word {
+  mix-blend-mode: multiply;
+}
+
+html[data-app-theme="black"] .tts-highlight-word {
+  mix-blend-mode: screen;
+}
+
+.reading-ruler-layer {
+  touch-action: none;
+}
+
 .fade-up {
   animation: fade-up 280ms ease;
 }

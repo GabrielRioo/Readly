@@ -1,13 +1,15 @@
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
+import StyleOutlinedIcon from '@mui/icons-material/StyleOutlined'
 import TranslateOutlinedIcon from '@mui/icons-material/TranslateOutlined'
 import { BottomNavigation, BottomNavigationAction, Box } from '@mui/material'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { usePreferences } from '../hooks/usePreferences.ts'
 
 const tabs = [
-  { label: 'Tela Inicial', value: '/', icon: <MenuBookOutlinedIcon /> },
+  { label: 'Início', value: '/', icon: <MenuBookOutlinedIcon /> },
   { label: 'Vocabulário', value: '/vocabulary', icon: <TranslateOutlinedIcon /> },
+  { label: 'FlashCards', value: '/flashcards', icon: <StyleOutlinedIcon /> },
   { label: 'Ajustes', value: '/settings', icon: <SettingsOutlinedIcon /> },
 ]
 

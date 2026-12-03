@@ -2,6 +2,12 @@ import type { ReaderThemeId } from '../theme/readerThemes.ts'
 
 export type TranslationPlacement = 'popup' | 'top' | 'bottom'
 
+/** Reading guide: off, draggable bar, or focus band that dims the rest. */
+export type ReadingRulerMode = 'off' | 'bar' | 'focus'
+
+/** Where the ruler drag control sits — or none to drag the band itself. */
+export type ReadingRulerHandle = 'left' | 'right' | 'none'
+
 export interface PreferencesRecord {
   id: 'app'
   theme: ReaderThemeId
@@ -10,10 +16,35 @@ export interface PreferencesRecord {
   speechRate: number
   voiceURI: string
   translationPlacement: TranslationPlacement
+  readingRuler: ReadingRulerMode
+  readingRulerHandle: ReadingRulerHandle
+  /** How narration paints the text while reading aloud. */
+  ttsFollowMode: TtsFollowMode
 }
+
+/** off = none, full = progressive karaoke, line = only the current visual line. */
+export type TtsFollowMode = 'off' | 'full' | 'line'
 
 export const translationPlacements: TranslationPlacement[] = ['popup', 'top', 'bottom']
 
+export const readingRulerModes: ReadingRulerMode[] = ['off', 'bar', 'focus']
+
+export const readingRulerHandles: ReadingRulerHandle[] = ['left', 'right', 'none']
+
+export const ttsFollowModes: TtsFollowMode[] = ['off', 'full', 'line']
+
 export function isTranslationPlacement(value: unknown): value is TranslationPlacement {
   return value === 'popup' || value === 'top' || value === 'bottom'
+}
+
+export function isReadingRulerMode(value: unknown): value is ReadingRulerMode {
+  return value === 'off' || value === 'bar' || value === 'focus'
+}
+
+export function isReadingRulerHandle(value: unknown): value is ReadingRulerHandle {
+  return value === 'left' || value === 'right' || value === 'none'
+}
+
+export function isTtsFollowMode(value: unknown): value is TtsFollowMode {
+  return value === 'off' || value === 'full' || value === 'line'
 }

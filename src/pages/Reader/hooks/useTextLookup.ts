@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { translateToPortuguese } from '../../../services/translationService.ts'
+import { shouldUseSentenceContext, translateToPortuguese } from '../../../services/translationService.ts'
 import type { VocabularyRecord } from '../../../types/vocabulary.ts'
 import { errorMessage } from '../../../utils/text.ts'
 
@@ -22,7 +22,8 @@ export function useTextLookup() {
 
   useEffect(() => {
     if (!request) return
-    if (request.origin === 'vocabulary') return
+    // Vocabulary opens still translate when we have sentence context to restore.
+    if (request.origin === 'vocabulary' && !request.context) return
 
     let active = true
     translateToPortuguese(request.text, { context: request.context })
@@ -76,15 +77,32 @@ export function useTextLookup() {
     setEntryId(options?.entryId ?? null)
   }
 
-  function openSaved(entry: VocabularyRecord) {
-    setRequest({ text: entry.source, origin: 'vocabulary', entryId: entry.id })
+  function openSaved(entry: VocabularyRecord, options?: { context?: string | null }) {
+    const context =
+      options?.context?.replace(/\s+/g, ' ').trim() ||
+      entry.context?.replace(/\s+/g, ' ').trim() ||
+      undefined
+    const useContext = Boolean(context && shouldUseSentenceContext(entry.source))
+
+    setRequest({
+      text: entry.source,
+      origin: 'vocabulary',
+      entryId: entry.id,
+      context: useContext ? context : undefined,
+    })
     setTranslation(entry.translation)
     setMeanings([])
-    setSentenceTranslation(null)
-    setStatus('ready')
+    setSentenceTranslation(entry.contextTranslation ?? null)
     setError(null)
     setSaved(true)
     setEntryId(entry.id)
+
+    if (useContext) {
+      // Keep saved translation visible while refreshing contextual meanings/sentence.
+      setStatus('loading')
+    } else {
+      setStatus('ready')
+    }
   }
 
   function clear() {

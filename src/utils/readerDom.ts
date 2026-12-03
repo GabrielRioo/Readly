@@ -80,12 +80,30 @@ export function getLookupMarkRect(root: HTMLElement): DOMRect | null {
 export function sentenceAroundLookup(root: HTMLElement): string | null {
   const location = getLookupMarkLocation(root)
   if (!location) return null
+  return sentenceAroundOffsets(root, location.startOffset, location.length)
+}
 
+/** Sentence around a saved vocabulary mark (for re-opening context). */
+export function sentenceAroundVocabulary(root: HTMLElement, entryId: string): string | null {
+  const mark = root.querySelector<HTMLElement>(`mark[${VOCAB_ID_ATTR}="${CSS.escape(entryId)}"]`)
+  if (!mark) return null
+  const startOffset = textOffsetOf(root, mark)
+  if (startOffset < 0) return null
+  const length = mark.textContent?.length ?? 0
+  if (length <= 0) return null
+  return sentenceAroundOffsets(root, startOffset, length)
+}
+
+export function sentenceAroundOffsets(
+  root: HTMLElement,
+  startOffset: number,
+  length: number,
+): string | null {
   const full = collectPlainText(root)
   if (!full) return null
 
-  const start = clampIndex(location.startOffset, 0, full.length)
-  const end = clampIndex(start + location.length, start, full.length)
+  const start = clampIndex(startOffset, 0, full.length)
+  const end = clampIndex(start + length, start, full.length)
   if (start >= end) return null
 
   let left = start
@@ -98,6 +116,74 @@ export function sentenceAroundLookup(root: HTMLElement): string | null {
 
   const sentence = full.slice(left, right).replace(/\s+/g, ' ').trim()
   return sentence || null
+}
+
+/** Plain text of the reader body (same offset space as vocabulary marks). */
+export function readerPlainText(root: HTMLElement | null): string {
+  if (!root) return ''
+  return collectPlainText(root)
+}
+
+/** Client rects for a text span — used for karaoke overlay without mutating marks. */
+export function rectsForTextSpan(
+  root: HTMLElement,
+  startOffset: number,
+  length: number,
+): DOMRect[] {
+  if (length <= 0) return []
+  const range = rangeFromOffsets(root, startOffset, startOffset + length)
+  if (!range) return []
+  return [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
+}
+
+/**
+ * Visual line (same painted row) that contains the given plain-text offset.
+ * Used by the "line only" narration follow mode.
+ */
+export function textLineSpanAtOffset(
+  root: HTMLElement,
+  offset: number,
+): { start: number; length: number } | null {
+  const fullLength = collectPlainText(root).length
+  if (fullLength <= 0) return null
+
+  const focus = clampIndex(offset, 0, fullLength - 1)
+  const focusTop = topAtOffset(root, focus)
+  if (focusTop === null) return null
+
+  let low = 0
+  let high = focus
+  while (low < high) {
+    const mid = (low + high) >> 1
+    const top = topAtOffset(root, mid)
+    if (top !== null && Math.abs(top - focusTop) <= 1.5) high = mid
+    else low = mid + 1
+  }
+  const start = low
+
+  low = focus + 1
+  high = fullLength
+  while (low < high) {
+    const mid = (low + high + 1) >> 1
+    const top = topAtOffset(root, mid - 1)
+    if (top !== null && Math.abs(top - focusTop) <= 1.5) low = mid
+    else high = mid - 1
+  }
+
+  const length = Math.max(0, low - start)
+  return length > 0 ? { start, length } : null
+}
+
+function topAtOffset(root: HTMLElement, offset: number): number | null {
+  const fullLength = collectPlainText(root).length
+  if (fullLength <= 0) return null
+  const start = clampIndex(offset, 0, fullLength - 1)
+  const end = Math.min(fullLength, start + 1)
+  const range = rangeFromOffsets(root, start, end)
+  if (!range) return null
+  const rect = range.getBoundingClientRect()
+  if (!rect || (rect.width <= 0 && rect.height <= 0)) return null
+  return rect.top
 }
 
 export function promoteLookupToBookmark(root: HTMLElement): TextSpanLocation | null {

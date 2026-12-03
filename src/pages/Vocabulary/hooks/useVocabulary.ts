@@ -35,7 +35,9 @@ export function useVocabulary() {
   const normalized = query.trim().toLowerCase()
   const visible = normalized
     ? entries.filter((entry) =>
-        `${entry.source} ${entry.translation} ${entry.bookTitle}`.toLowerCase().includes(normalized),
+        `${entry.source} ${entry.translation} ${entry.context ?? ''} ${entry.contextTranslation ?? ''} ${entry.bookTitle}`
+          .toLowerCase()
+          .includes(normalized),
       )
     : entries
 

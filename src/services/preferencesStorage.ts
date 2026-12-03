@@ -1,7 +1,11 @@
 import { isReaderThemeId } from '../theme/readerThemes.ts'
 import {
+  isReadingRulerHandle,
+  isReadingRulerMode,
+  isTtsFollowMode,
   isTranslationPlacement,
   type PreferencesRecord,
+  type TtsFollowMode,
 } from '../types/preferences.ts'
 import { clamp } from '../utils/text.ts'
 import { db } from './db.ts'
@@ -18,9 +22,14 @@ export const defaultPreferences: PreferencesRecord = {
   // Empty = local English voice when available, otherwise online English TTS.
   voiceURI: '',
   translationPlacement: 'popup',
+  readingRuler: 'off',
+  readingRulerHandle: 'left',
+  ttsFollowMode: 'full',
 }
 
-export function normalizePreferences(value: Partial<PreferencesRecord> | undefined): PreferencesRecord {
+export function normalizePreferences(
+  value: (Partial<PreferencesRecord> & { ttsHighlight?: boolean }) | undefined,
+): PreferencesRecord {
   const speechRate = nearestSpeechRate(value?.speechRate ?? defaultPreferences.speechRate)
   return {
     id: 'app',
@@ -32,7 +41,24 @@ export function normalizePreferences(value: Partial<PreferencesRecord> | undefin
     translationPlacement: isTranslationPlacement(value?.translationPlacement)
       ? value.translationPlacement
       : defaultPreferences.translationPlacement,
+    readingRuler: isReadingRulerMode(value?.readingRuler)
+      ? value.readingRuler
+      : defaultPreferences.readingRuler,
+    readingRulerHandle: isReadingRulerHandle(value?.readingRulerHandle)
+      ? value.readingRulerHandle
+      : defaultPreferences.readingRulerHandle,
+    ttsFollowMode: resolveTtsFollowMode(value),
   }
+}
+
+function resolveTtsFollowMode(
+  value: (Partial<PreferencesRecord> & { ttsHighlight?: boolean }) | undefined,
+): TtsFollowMode {
+  if (isTtsFollowMode(value?.ttsFollowMode)) return value.ttsFollowMode
+  // Migrate older boolean preference.
+  if (value?.ttsHighlight === false) return 'off'
+  if (value?.ttsHighlight === true) return 'full'
+  return defaultPreferences.ttsFollowMode
 }
 
 export async function getPreferences(): Promise<PreferencesRecord> {

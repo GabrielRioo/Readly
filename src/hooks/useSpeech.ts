@@ -6,7 +6,16 @@ import {
   type SpeechState,
 } from '../services/ttsService.ts'
 
-const idle: SpeechState = { status: 'idle', index: 0, total: 0 }
+const idle: SpeechState = {
+  status: 'idle',
+  index: 0,
+  total: 0,
+  chunkStart: 0,
+  chunkEnd: 0,
+  highlightStart: 0,
+  highlightEnd: 0,
+  spokenText: '',
+}
 
 export function useSpeech(rate: number, voiceURI: string) {
   const [state, setState] = useState<SpeechState>(idle)
@@ -37,6 +46,11 @@ export function useSpeech(rate: number, voiceURI: string) {
     status: state.status,
     index: state.index,
     total: state.total,
+    chunkStart: state.chunkStart,
+    chunkEnd: state.chunkEnd,
+    highlightStart: state.highlightStart,
+    highlightEnd: state.highlightEnd,
+    spokenText: state.spokenText,
     error,
     clearError: () => setError(null),
     speak,

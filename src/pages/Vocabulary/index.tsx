@@ -101,8 +101,23 @@ export function VocabularyPage() {
                       {entry.source}
                     </Typography>
                     <Typography>{entry.translation}</Typography>
+                    {entry.context && (
+                      <Typography
+                        lang="en"
+                        variant="body2"
+                        color="text.secondary"
+                        sx={{ mt: 0.5, fontStyle: 'italic', lineHeight: 1.4 }}
+                      >
+                        “{entry.context}”
+                      </Typography>
+                    )}
+                    {entry.contextTranslation && (
+                      <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.4 }}>
+                        {entry.contextTranslation}
+                      </Typography>
+                    )}
                     {entry.bookTitle && (
-                      <Typography variant="body2" color="text.secondary">
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: entry.context ? 0.5 : 0 }}>
                         {bookAvailable ? entry.bookTitle : `${entry.bookTitle} · livro removido`}
                       </Typography>
                     )}
