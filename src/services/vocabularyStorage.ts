@@ -120,6 +120,42 @@ export async function saveVocabularyEntry(input: {
   return created
 }
 
+export async function applyVocabularyContextBackfill(
+  id: string,
+  patch: {
+    context?: string
+    contextTranslation?: string
+    sectionIndex?: number
+    startOffset?: number
+    length?: number
+    contextLookupAt?: number
+  },
+): Promise<VocabularyRecord | undefined> {
+  const entry = await db.vocabulary.get(id)
+  if (!entry) return undefined
+  const context = normalizeOptionalText(patch.context) ?? entry.context
+  const contextTranslation = normalizeOptionalText(patch.contextTranslation) ?? entry.contextTranslation
+  const next: VocabularyRecord = {
+    ...entry,
+    context,
+    contextTranslation,
+    sectionIndex: patch.sectionIndex ?? entry.sectionIndex,
+    startOffset: patch.startOffset ?? entry.startOffset,
+    length: patch.length ?? entry.length,
+    contextLookupAt: patch.contextLookupAt ?? entry.contextLookupAt,
+  }
+  const unchanged =
+    next.context === entry.context &&
+    next.contextTranslation === entry.contextTranslation &&
+    next.sectionIndex === entry.sectionIndex &&
+    next.startOffset === entry.startOffset &&
+    next.length === entry.length &&
+    next.contextLookupAt === entry.contextLookupAt
+  if (unchanged) return undefined
+  await db.vocabulary.put(next)
+  return next
+}
+
 export async function updateVocabularyContext(
   id: string,
   context: string | undefined,

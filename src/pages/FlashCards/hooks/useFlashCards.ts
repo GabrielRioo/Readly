@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { backfillVocabularyContext } from '../../../services/vocabularyContextBackfill.ts'
 import {
   deleteVocabularyEntry,
   listDueFlashcards,
@@ -29,6 +30,13 @@ export function useFlashCards() {
   useEffect(() => {
     let active = true
     reload()
+      .then(() => backfillVocabularyContext().catch(() => [] as VocabularyRecord[]))
+      .then((updated) => {
+        if (!active || updated.length === 0) return
+        const merge = (entry: VocabularyRecord) => mergeBackfill(entry, updated)
+        setAll((rows) => rows.map(merge))
+        setQueue((rows) => rows.map(merge))
+      })
       .catch(() => {
         if (!active) return
         setStatus('error')
@@ -107,6 +115,20 @@ export function useFlashCards() {
     fixTranslation,
     removeCard,
     dueLabel: current ? formatDueLabel(readSrsState(current).dueAt) : null,
+  }
+}
+
+function mergeBackfill(entry: VocabularyRecord, updated: VocabularyRecord[]): VocabularyRecord {
+  const next = updated.find((item) => item.id === entry.id)
+  if (!next) return entry
+  return {
+    ...entry,
+    context: next.context ?? entry.context,
+    contextTranslation: next.contextTranslation ?? entry.contextTranslation,
+    sectionIndex: next.sectionIndex ?? entry.sectionIndex,
+    startOffset: next.startOffset ?? entry.startOffset,
+    length: next.length ?? entry.length,
+    contextLookupAt: next.contextLookupAt ?? entry.contextLookupAt,
   }
 }
 

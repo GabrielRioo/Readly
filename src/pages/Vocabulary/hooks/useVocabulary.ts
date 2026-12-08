@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { listBooks } from '../../../services/bookStorage.ts'
+import { backfillVocabularyContext } from '../../../services/vocabularyContextBackfill.ts'
 import { deleteVocabularyEntry, listVocabulary } from '../../../services/vocabularyStorage.ts'
 import type { VocabularyRecord } from '../../../types/vocabulary.ts'
 
@@ -12,11 +13,33 @@ export function useVocabulary() {
   useEffect(() => {
     let active = true
     Promise.all([listVocabulary(), listBooks()])
-      .then(([rows, books]) => {
+      .then(async ([rows, books]) => {
         if (!active) return
         setEntries(rows)
         setBookIds(new Set(books.map((book) => book.id)))
         setStatus('ready')
+        let updated: VocabularyRecord[] = []
+        try {
+          updated = await backfillVocabularyContext()
+        } catch {
+          return
+        }
+        if (!active || updated.length === 0) return
+        setEntries((current) =>
+          current.map((entry) => {
+            const next = updated.find((item) => item.id === entry.id)
+            if (!next) return entry
+            return {
+              ...entry,
+              context: next.context ?? entry.context,
+              contextTranslation: next.contextTranslation ?? entry.contextTranslation,
+              sectionIndex: next.sectionIndex ?? entry.sectionIndex,
+              startOffset: next.startOffset ?? entry.startOffset,
+              length: next.length ?? entry.length,
+              contextLookupAt: next.contextLookupAt ?? entry.contextLookupAt,
+            }
+          }),
+        )
       })
       .catch(() => {
         if (!active) return
