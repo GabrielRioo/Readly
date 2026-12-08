@@ -1,5 +1,6 @@
 import { Box, Popover, Tooltip, Typography, useTheme } from '@mui/material'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { formatReadingGoal, readingGoalMinuteOptions } from '../../../types/preferences.ts'
 import type { ReadingDayRecord } from '../../../types/readingActivity.ts'
 import {
   dayKey,
@@ -12,7 +13,17 @@ import {
 const CELL = 11
 const GAP = 3
 
-export function ReadingActivity({ days, ink = false }: { days: ReadingDayRecord[]; ink?: boolean }) {
+export function ReadingActivity({
+  days,
+  goalMinutes,
+  onGoalMinutes,
+  ink = false,
+}: {
+  days: ReadingDayRecord[]
+  goalMinutes: number
+  onGoalMinutes: (minutes: number) => void
+  ink?: boolean
+}) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const byDay = useMemo(() => new Map(days.map((day) => [day.id, day])), [days])
@@ -59,7 +70,7 @@ export function ReadingActivity({ days, ink = false }: { days: ReadingDayRecord[
         {best > streak ? ` · recorde ${best}` : ''}
       </Typography>
 
-      <TodayReading ms={todayMs} ink={ink} dark={dark} />
+      <TodayReading ms={todayMs} goalMinutes={goalMinutes} onGoalMinutes={onGoalMinutes} ink={ink} dark={dark} />
 
       <Box ref={scrollerRef} sx={{ overflowX: 'auto', pb: 0.5 }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: '28px 1fr', gap: 0.75, minWidth: weeks.length * (CELL + GAP) + 28 }}>
@@ -168,21 +179,65 @@ export function ReadingActivity({ days, ink = false }: { days: ReadingDayRecord[
   )
 }
 
-function TodayReading({ ms, ink, dark }: { ms: number; ink: boolean; dark: boolean }) {
-  const ratio = Math.min(1, ms / (2 * 60 * 60 * 1000))
-  const level = readingLevel(ms)
+function TodayReading({
+  ms,
+  goalMinutes,
+  onGoalMinutes,
+  ink,
+  dark,
+}: {
+  ms: number
+  goalMinutes: number
+  onGoalMinutes: (minutes: number) => void
+  ink: boolean
+  dark: boolean
+}) {
+  const goalMs = goalMinutes * 60 * 1000
+  const ratio = Math.min(1, goalMs <= 0 ? 0 : ms / goalMs)
+  const reached = ms >= goalMs && goalMs > 0
   return (
     <Box sx={{ mb: 1.75 }}>
-      <Typography variant="body2" sx={{ mb: 0.5 }}>
-        Hoje: {ms < 1000 ? '0 min' : formatReadingDuration(ms)}
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.5 }}>
+        <Typography variant="body2">
+          Hoje: {ms < 1000 ? '0 min' : formatReadingDuration(ms)}
+          {reached ? ' · meta cumprida' : ''}
+        </Typography>
+        <Box
+          component="label"
+          sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 13, color: 'text.secondary' }}
+        >
+          Meta
+          <Box
+            component="select"
+            aria-label="Meta diária de leitura"
+            value={goalMinutes}
+            onChange={(event) => onGoalMinutes(Number(event.target.value))}
+            sx={{
+              minHeight: 32,
+              borderRadius: '6px',
+              border: '1px solid',
+              borderColor: 'divider',
+              bgcolor: 'transparent',
+              color: 'text.primary',
+              px: 1,
+              font: 'inherit',
+            }}
+          >
+            {readingGoalMinuteOptions.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {formatReadingGoal(minutes)}
+              </option>
+            ))}
+          </Box>
+        </Box>
+      </Box>
       <Box sx={{ height: 6, borderRadius: '3px', bgcolor: 'action.hover', overflow: 'hidden' }}>
         <Box
           sx={{
-            width: `${Math.max(ms > 0 ? 4 : 0, ratio * 100)}%`,
+            width: `${ratio * 100}%`,
             height: '100%',
-            bgcolor: cellColor(level === 0 ? 1 : level, ink, dark),
-            opacity: ms > 0 ? 1 : 0,
+            bgcolor: cellColor(reached ? 5 : readingLevel(ms) || 1, ink, dark),
+            transition: 'width 200ms ease',
           }}
         />
       </Box>

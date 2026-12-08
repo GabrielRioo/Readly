@@ -17,7 +17,9 @@ import {
 } from '../../services/ttsService.ts'
 import { readerThemeIds, readerThemes, type ReaderThemeId } from '../../theme/readerThemes.ts'
 import {
+  formatReadingGoal,
   pageTranslationModes,
+  readingGoalMinuteOptions,
   readingRulerHandles,
   readingRulerModes,
   ttsFollowModes,
@@ -155,6 +157,28 @@ export function SettingsPage() {
               value={placement}
               control={<Radio />}
               label={placementLabels[placement]}
+            />
+          ))}
+        </RadioGroup>
+      </Box>
+
+      <Box>
+        <Typography variant="h2" sx={{ mb: 1 }}>
+          Meta diária
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 1 }}>
+          Enche a barra de progresso na página inicial. Você também pode mudar isso ali.
+        </Typography>
+        <RadioGroup
+          value={String(preferences.readingGoalMinutes)}
+          onChange={(event) => update({ readingGoalMinutes: Number(event.target.value) })}
+        >
+          {readingGoalMinuteOptions.map((minutes) => (
+            <FormControlLabel
+              key={minutes}
+              value={String(minutes)}
+              control={<Radio />}
+              label={formatReadingGoal(minutes)}
             />
           ))}
         </RadioGroup>

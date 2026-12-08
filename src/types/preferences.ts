@@ -26,7 +26,11 @@ export interface PreferencesRecord {
   /** 0 = no overlay; 100 = strongest dimming (like lowering screen brightness). */
   readingBrightness: number
   pageTranslationMode: PageTranslationMode
+  /** Daily reading target in minutes. Fills the home progress bar. */
+  readingGoalMinutes: number
 }
+
+export const readingGoalMinuteOptions = [10, 15, 20, 30, 45, 60, 90, 120, 180] as const
 
 export const pageTranslationModes: PageTranslationMode[] = ['off', 'replace', 'inline']
 
@@ -51,6 +55,20 @@ export function isReadingRulerMode(value: unknown): value is ReadingRulerMode {
 
 export function isReadingRulerHandle(value: unknown): value is ReadingRulerHandle {
   return value === 'left' || value === 'right' || value === 'none'
+}
+
+export function formatReadingGoal(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  if (rest === 0) return hours === 1 ? '1 h' : `${hours} h`
+  return `${hours} h ${rest} min`
+}
+
+export function nearestReadingGoal(minutes: number): number {
+  return readingGoalMinuteOptions.reduce((closest, option) =>
+    Math.abs(option - minutes) < Math.abs(closest - minutes) ? option : closest,
+  )
 }
 
 export function isTtsFollowMode(value: unknown): value is TtsFollowMode {

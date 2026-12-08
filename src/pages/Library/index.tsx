@@ -108,7 +108,12 @@ export function LibraryPage() {
       )}
 
       {reading.status === 'ready' && (
-        <ReadingActivity days={reading.days} ink={preferences.theme === 'kindle'} />
+        <ReadingActivity
+          days={reading.days}
+          goalMinutes={preferences.readingGoalMinutes}
+          onGoalMinutes={(minutes) => update({ readingGoalMinutes: minutes })}
+          ink={preferences.theme === 'kindle'}
+        />
       )}
 
       {install.canInstall && (

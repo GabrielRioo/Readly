@@ -1,6 +1,7 @@
 import { isReaderThemeId } from '../theme/readerThemes.ts'
 import {
   isPageTranslationMode,
+  nearestReadingGoal,
   isReadingRulerHandle,
   isReadingRulerMode,
   isTtsFollowMode,
@@ -28,6 +29,7 @@ export const defaultPreferences: PreferencesRecord = {
   ttsFollowMode: 'line',
   readingBrightness: 0,
   pageTranslationMode: 'inline',
+  readingGoalMinutes: 30,
 }
 
 export function normalizePreferences(
@@ -55,6 +57,11 @@ export function normalizePreferences(
     pageTranslationMode: isPageTranslationMode(value?.pageTranslationMode)
       ? value.pageTranslationMode
       : defaultPreferences.pageTranslationMode,
+    readingGoalMinutes: nearestReadingGoal(
+      typeof value?.readingGoalMinutes === 'number'
+        ? value.readingGoalMinutes
+        : defaultPreferences.readingGoalMinutes,
+    ),
   }
 }
 
