@@ -112,7 +112,7 @@ export function LibraryPage() {
           days={reading.days}
           goalMinutes={preferences.readingGoalMinutes}
           onGoalMinutes={(minutes) => update({ readingGoalMinutes: minutes })}
-          ink={preferences.theme === 'kindle'}
+          accent={theme.accent}
         />
       )}
 

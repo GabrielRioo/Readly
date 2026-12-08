@@ -701,7 +701,6 @@ export function ReaderPage() {
             }
           />
         </Box>
-        <ReadingBrightnessOverlay strength={preferences.readingBrightness} />
         <PageRibbonBookmark
           scrollerHeight={scrollMetrics.height}
           scrollTop={scrollMetrics.top}
@@ -755,6 +754,7 @@ export function ReaderPage() {
         onNext={() => moveTo(section.index + 1)}
         onPick={moveTo}
       />
+      <ReadingBrightnessOverlay strength={preferences.readingBrightness} />
     </Box>
   )
 }

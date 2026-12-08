@@ -17,12 +17,12 @@ export function ReadingActivity({
   days,
   goalMinutes,
   onGoalMinutes,
-  ink = false,
+  accent,
 }: {
   days: ReadingDayRecord[]
   goalMinutes: number
   onGoalMinutes: (minutes: number) => void
-  ink?: boolean
+  accent: string
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -70,7 +70,13 @@ export function ReadingActivity({
         {best > streak ? ` · recorde ${best}` : ''}
       </Typography>
 
-      <TodayReading ms={todayMs} goalMinutes={goalMinutes} onGoalMinutes={onGoalMinutes} ink={ink} dark={dark} />
+      <TodayReading
+        ms={todayMs}
+        goalMinutes={goalMinutes}
+        onGoalMinutes={onGoalMinutes}
+        accent={accent}
+        dark={dark}
+      />
 
       <Box ref={scrollerRef} sx={{ overflowX: 'auto', pb: 0.5 }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: '28px 1fr', gap: 0.75, minWidth: weeks.length * (CELL + GAP) + 28 }}>
@@ -104,7 +110,7 @@ export function ReadingActivity({
                             p: 0,
                             border: 0,
                             borderRadius: '2px',
-                            bgcolor: cellColor(level, ink, dark),
+                            bgcolor: cellColor(level, accent, dark),
                             cursor: future ? 'default' : 'pointer',
                             opacity: future ? 0.35 : 1,
                           }}
@@ -135,7 +141,7 @@ export function ReadingActivity({
                 p: 0,
                 border: 0,
                 borderRadius: '2px',
-                bgcolor: cellColor(level, ink, dark),
+                bgcolor: cellColor(level, accent, dark),
                 cursor: 'help',
               }}
             />
@@ -183,13 +189,13 @@ function TodayReading({
   ms,
   goalMinutes,
   onGoalMinutes,
-  ink,
+  accent,
   dark,
 }: {
   ms: number
   goalMinutes: number
   onGoalMinutes: (minutes: number) => void
-  ink: boolean
+  accent: string
   dark: boolean
 }) {
   const goalMs = goalMinutes * 60 * 1000
@@ -236,7 +242,7 @@ function TodayReading({
           sx={{
             width: `${ratio * 100}%`,
             height: '100%',
-            bgcolor: cellColor(reached ? 5 : readingLevel(ms) || 1, ink, dark),
+            bgcolor: cellColor(reached ? 5 : readingLevel(ms) || 1, accent, dark),
             transition: 'width 200ms ease',
           }}
         />
@@ -284,17 +290,10 @@ function MonthLabels({ weeks }: { weeks: Date[][] }) {
   )
 }
 
-function cellColor(level: number, ink: boolean, dark: boolean): string {
-  if (ink) {
-    const scale = ['#e6e2d8', '#d5d0c4', '#b7b2a6', '#8d887c', '#645f56', '#3d3a34']
-    return scale[level] ?? scale[0]!
-  }
-  if (dark) {
-    const scale = ['#2a312e', '#3d4a44', '#4f6b5c', '#3d7a60', '#2f6a52', '#8fbfa4']
-    return scale[level] ?? scale[0]!
-  }
-  const scale = ['#e6eeea', '#d5e4dc', '#b7d4c4', '#6fa88c', '#3d7a60', '#1f4d3a']
-  return scale[level] ?? scale[0]!
+function cellColor(level: number, accent: string, dark: boolean): string {
+  const base = dark ? '#1c2128' : '#f4f1ea'
+  const amount = dark ? [16, 30, 46, 64, 82, 100][level] : [12, 26, 42, 60, 78, 100][level]
+  return `color-mix(in srgb, ${accent} ${amount ?? 12}%, ${base})`
 }
 
 function describeDay(date: Date, ms: number, level: number): string {

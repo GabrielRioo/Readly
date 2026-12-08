@@ -12,7 +12,7 @@ export function ReadingBrightnessOverlay({ strength }: { strength: number }) {
         position: 'absolute',
         inset: 0,
         pointerEvents: 'none',
-        zIndex: 4,
+        zIndex: 30,
         bgcolor: `rgba(0,0,0,${opacity.toFixed(3)})`,
         transition: 'background-color 120ms ease',
       }}
