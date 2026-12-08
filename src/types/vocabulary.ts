@@ -31,6 +31,8 @@ export interface VocabularyRecord {
   /** Failed reviews count. */
   lapses?: number
   lastReviewedAt?: number
+  /** Set when the reader already knows the word, so it leaves the flashcard deck. */
+  knownAt?: number
 }
 
 export type FlashcardGrade = 'again' | 'hard' | 'good' | 'easy'

@@ -5,6 +5,7 @@ import type { ReaderTheme } from '../../../theme/readerThemes.ts'
 export function ReaderFooter({
   theme,
   progressLabel,
+  remainingLabel,
   fontSize,
   canPrev,
   canNext,
@@ -18,6 +19,7 @@ export function ReaderFooter({
 }: {
   theme: ReaderTheme
   progressLabel: string
+  remainingLabel: string | null
   fontSize: number
   canPrev: boolean
   canNext: boolean
@@ -81,8 +83,13 @@ export function ReaderFooter({
       ) : (
         <PageField key={sectionIndex} page={sectionIndex + 1} max={sectionCount} theme={theme} onPick={onPick} />
       )}
-      <Typography variant="body2" sx={{ color: theme.muted, px: 0.5, flexShrink: 0 }}>
+      <Typography
+        variant="body2"
+        title={remainingLabel ? 'Tempo restante neste trecho' : undefined}
+        sx={{ color: theme.muted, px: 0.5, flexShrink: 0 }}
+      >
         {titles.length > 0 ? `${sectionIndex + 1} · ${progressLabel}` : progressLabel}
+        {remainingLabel ? ` · ${remainingLabel}` : ''}
       </Typography>
       <IconButton aria-label="Próximo trecho" size="small" disabled={!canNext} onClick={onNext} sx={{ color: theme.text }}>
         <Typography>›</Typography>

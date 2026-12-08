@@ -8,6 +8,11 @@ import {
   Box,
   Button,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   IconButton,
   Typography,
 } from '@mui/material'
@@ -27,6 +32,7 @@ export function FlashCardsPage() {
   const navigate = useNavigate()
   const [helpOpen, setHelpOpen] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
+  const [clearOpen, setClearOpen] = useState(false)
   const [showContextHint, setShowContextHint] = useState(false)
   const [showMnemonicHint, setShowMnemonicHint] = useState(false)
   const [usedHint, setUsedHint] = useState(false)
@@ -52,6 +58,11 @@ export function FlashCardsPage() {
         >
           FlashCards
         </Typography>
+        {flash.stats.total > 0 && (
+          <Button color="inherit" onClick={() => setClearOpen(true)} sx={{ mt: 0.5 }}>
+            Limpar
+          </Button>
+        )}
         <IconButton aria-label="Como funcionam os FlashCards" onClick={() => setHelpOpen(true)}>
           <HelpOutlineOutlinedIcon />
         </IconButton>
@@ -61,6 +72,26 @@ export function FlashCardsPage() {
         fácil foi lembrar.
       </Typography>
       <FlashCardsHelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <Dialog open={clearOpen} onClose={() => setClearOpen(false)}>
+        <DialogTitle>Limpar flashcards</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            Todas as palavras saem da revisão. Elas continuam salvas no vocabulário.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setClearOpen(false)}>Cancelar</Button>
+          <Button
+            color="error"
+            onClick={() => {
+              void flash.clearDeck()
+              setClearOpen(false)
+            }}
+          >
+            Limpar
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {flash.status === 'loading' && (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
@@ -91,7 +122,9 @@ export function FlashCardsPage() {
 
           {flash.stats.total === 0 && (
             <Typography className="fade-up">
-              Salve palavras no leitor para estudar aqui.
+              {flash.stats.saved > 0
+                ? 'Nenhuma palavra na revisão. As que você já sabe continuam no vocabulário.'
+                : 'Salve palavras no leitor para estudar aqui.'}
             </Typography>
           )}
 
@@ -269,6 +302,9 @@ export function FlashCardsPage() {
                 <IconButton aria-label="Reportar ou corrigir tradução" onClick={() => setReportOpen(true)}>
                   <FlagOutlinedIcon />
                 </IconButton>
+                <Button size="small" onClick={() => void flash.knowCard(flash.current.id)}>
+                  Já sei
+                </Button>
               </Box>
               <FlashcardReportDialog
                 open={reportOpen}

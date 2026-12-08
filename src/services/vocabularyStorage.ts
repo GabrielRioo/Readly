@@ -189,8 +189,27 @@ export async function reviewVocabularyEntry(
 export async function listDueFlashcards(now = Date.now()): Promise<VocabularyRecord[]> {
   const rows = await listVocabulary()
   return rows
-    .filter((entry) => isCardDue(entry, now))
+    .filter((entry) => !entry.knownAt && isCardDue(entry, now))
     .sort((a, b) => (a.dueAt ?? a.createdAt) - (b.dueAt ?? b.createdAt))
+}
+
+/** Keeps the word in the vocabulary and drops it from flashcard review. */
+export async function markVocabularyKnown(id: string): Promise<VocabularyRecord | undefined> {
+  const entry = await db.vocabulary.get(id)
+  if (!entry || entry.knownAt) return entry
+  const next: VocabularyRecord = { ...entry, knownAt: Date.now() }
+  await db.vocabulary.put(next)
+  return next
+}
+
+/** Drops every word from flashcard review. Saved vocabulary stays. */
+export async function retireAllFlashcards(): Promise<number> {
+  const rows = await db.vocabulary.toArray()
+  const now = Date.now()
+  const pending = rows.filter((entry) => !entry.knownAt)
+  if (pending.length === 0) return 0
+  await db.vocabulary.bulkPut(pending.map((entry) => ({ ...entry, knownAt: now })))
+  return pending.length
 }
 
 export async function deleteVocabularyEntry(id: string): Promise<void> {

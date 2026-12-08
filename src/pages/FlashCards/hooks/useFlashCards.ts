@@ -4,6 +4,8 @@ import {
   deleteVocabularyEntry,
   listDueFlashcards,
   listVocabulary,
+  markVocabularyKnown,
+  retireAllFlashcards,
   reviewVocabularyEntry,
   updateVocabularyTranslation,
 } from '../../../services/vocabularyStorage.ts'
@@ -48,13 +50,15 @@ export function useFlashCards() {
 
   const current = queue[index] ?? null
 
+  const active = useMemo(() => all.filter((entry) => !entry.knownAt), [all])
+
   const stats = useMemo(() => {
     const now = Date.now()
-    const dueCount = all.filter((entry) => isCardDue(entry, now)).length
-    const learning = all.filter((entry) => (entry.repetitions ?? 0) === 0).length
-    const graduated = all.filter((entry) => (entry.repetitions ?? 0) > 0).length
-    return { total: all.length, dueCount, learning, graduated }
-  }, [all])
+    const dueCount = active.filter((entry) => isCardDue(entry, now)).length
+    const learning = active.filter((entry) => (entry.repetitions ?? 0) === 0).length
+    const graduated = active.filter((entry) => (entry.repetitions ?? 0) > 0).length
+    return { total: active.length, dueCount, learning, graduated, saved: all.length }
+  }, [active, all.length])
 
   async function grade(value: FlashcardGrade) {
     if (!current) return
@@ -94,6 +98,24 @@ export function useFlashCards() {
     }
   }
 
+  async function knowCard(id: string) {
+    const updated = await markVocabularyKnown(id)
+    if (!updated) return
+    setAll((rows) => rows.map((entry) => (entry.id === updated.id ? updated : entry)))
+    setQueue((cards) => cards.filter((card) => card.id !== id))
+    setIndex(0)
+    setFlipped(false)
+  }
+
+  async function clearDeck() {
+    await retireAllFlashcards()
+    const now = Date.now()
+    setAll((rows) => rows.map((entry) => (entry.knownAt ? entry : { ...entry, knownAt: now })))
+    setQueue([])
+    setIndex(0)
+    setFlipped(false)
+  }
+
   async function removeCard(id: string) {
     await deleteVocabularyEntry(id)
     setAll((rows) => rows.filter((entry) => entry.id !== id))
@@ -113,6 +135,8 @@ export function useFlashCards() {
     stats,
     restartSession,
     fixTranslation,
+    knowCard,
+    clearDeck,
     removeCard,
     dueLabel: current ? formatDueLabel(readSrsState(current).dueAt) : null,
   }

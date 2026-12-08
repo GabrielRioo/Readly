@@ -37,6 +37,7 @@ import { alignNormalizedToRaw, rawSpanFromNormalized } from '../../utils/speechA
 import { formatPercent } from '../../utils/text.ts'
 import { AudioBar } from './components/AudioBar.tsx'
 import { PageRibbonBookmark } from './components/PageRibbonBookmark.tsx'
+import { usePageTurnEdges } from './hooks/usePageTurnEdges.ts'
 import { PageTranslationView } from './components/PageTranslationView.tsx'
 import { ReaderBody } from './components/ReaderBody.tsx'
 import { ReaderFooter } from './components/ReaderFooter.tsx'
@@ -49,6 +50,7 @@ import { TtsHighlightOverlay } from './components/TtsHighlightOverlay.tsx'
 import { usePageTranslation } from './hooks/usePageTranslation.ts'
 import { useReaderDocument } from './hooks/useReaderDocument.ts'
 import { useReadingClock } from './hooks/useReadingClock.ts'
+import { useRemainingChapter } from './hooks/useRemainingChapter.ts'
 import { useReadingScroll } from './hooks/useReadingScroll.ts'
 import { useRulerMarginScroll } from './hooks/useRulerMarginScroll.ts'
 import { useSectionVocabulary } from './hooks/useSectionVocabulary.ts'
@@ -86,6 +88,7 @@ export function ReaderPage() {
   const scrollerRef = useReadingScroll(sectionKey, () => reader.ratioRef.current, (ratio) => {
     void reader.persistRatio(ratio)
   })
+  const remainingLabel = useRemainingChapter(scrollerRef, reader.section?.text ?? '')
 
   const clampRulerTop = useCallback(
     (value: number) => {
@@ -355,6 +358,29 @@ export function ReaderPage() {
     reader.section?.index,
     reader.sectionStatus,
   ])
+
+  usePageTurnEdges(scrollerRef, sectionKey, {
+    blocked: lookup.request !== null,
+    canPrev: (reader.section?.index ?? 0) > 0,
+    canNext: Boolean(
+      reader.section && reader.book && reader.section.index < reader.book.sectionCount - 1,
+    ),
+    onPrev: () => {
+      const index = reader.section?.index ?? 0
+      if (index <= 0) return
+      speech.stop()
+      clearLookupRef.current()
+      void reader.goTo(index - 1)
+    },
+    onNext: () => {
+      const section = reader.section
+      const book = reader.book
+      if (!section || !book || section.index >= book.sectionCount - 1) return
+      speech.stop()
+      clearLookupRef.current()
+      void reader.goTo(section.index + 1)
+    },
+  })
 
   if (reader.status === 'loading') {
     return (
@@ -729,6 +755,7 @@ export function ReaderPage() {
       <ReaderFooter
         theme={theme}
         progressLabel={formatPercent(book.progress)}
+        remainingLabel={remainingLabel}
         fontSize={preferences.fontSize}
         canPrev={section.index > 0}
         canNext={section.index < book.sectionCount - 1}
