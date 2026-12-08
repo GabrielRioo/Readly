@@ -1,9 +1,27 @@
-import type { ReadingDayBook, ReadingDayRecord } from '../types/readingActivity.ts'
-import { dayKey } from '../types/readingActivity.ts'
+import type { ReadingDayBook, ReadingDayRecord, ReadingProtectionRecord } from '../types/readingActivity.ts'
+import { MONTHLY_READING_PROTECTIONS, dayKey, monthKey, parseDayKey } from '../types/readingActivity.ts'
 import { db } from './db.ts'
 
 export async function listReadingDays(): Promise<ReadingDayRecord[]> {
   return db.readingDays.toArray()
+}
+
+export async function listReadingProtections(month = monthKey(new Date())): Promise<string[]> {
+  const record = await db.readingProtections.get(month)
+  return record?.coveredDays ?? []
+}
+
+export async function coverReadingDay(day: string, at = new Date()): Promise<ReadingProtectionRecord | null> {
+  const date = parseDayKey(day)
+  if (date.getDay() === 0 || date.getDay() === 6) return null
+  const id = monthKey(at)
+  if (monthKey(date) !== id) return null
+  const current = await db.readingProtections.get(id)
+  const covered = current?.coveredDays ?? []
+  if (covered.includes(day) || covered.length >= MONTHLY_READING_PROTECTIONS) return current ?? null
+  const next: ReadingProtectionRecord = { id, coveredDays: [...covered, day] }
+  await db.readingProtections.put(next)
+  return next
 }
 
 export async function addReadingTime(bookId: string, title: string, ms: number, at = new Date()): Promise<void> {

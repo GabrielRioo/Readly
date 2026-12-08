@@ -1,9 +1,12 @@
 import {
   Alert,
   Box,
+  FormControl,
   FormControlLabel,
+  MenuItem,
   Radio,
   RadioGroup,
+  Select,
   Slider,
   Typography,
 } from '@mui/material'
@@ -169,19 +172,19 @@ export function SettingsPage() {
         <Typography color="text.secondary" sx={{ mb: 1 }}>
           Enche a barra de progresso na página inicial. Você também pode mudar isso ali.
         </Typography>
-        <RadioGroup
-          value={String(preferences.readingGoalMinutes)}
-          onChange={(event) => update({ readingGoalMinutes: Number(event.target.value) })}
-        >
-          {readingGoalMinuteOptions.map((minutes) => (
-            <FormControlLabel
-              key={minutes}
-              value={String(minutes)}
-              control={<Radio />}
-              label={formatReadingGoal(minutes)}
-            />
-          ))}
-        </RadioGroup>
+        <FormControl size="small" sx={{ minWidth: 180 }}>
+          <Select
+            value={preferences.readingGoalMinutes}
+            aria-label="Meta diária"
+            onChange={(event) => update({ readingGoalMinutes: Number(event.target.value) })}
+          >
+            {readingGoalMinuteOptions.map((minutes) => (
+              <MenuItem key={minutes} value={minutes}>
+                {formatReadingGoal(minutes)}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
       </Box>
 
       <Box>

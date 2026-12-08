@@ -1,0 +1,117 @@
+import { useEffect, useMemo, useState } from 'react'
+import { listBooks } from '../../../services/bookStorage.ts'
+import { listReadingDays, listReadingProtections } from '../../../services/readingActivityStorage.ts'
+import { listVocabulary } from '../../../services/vocabularyStorage.ts'
+import type { ReadingDayRecord } from '../../../types/readingActivity.ts'
+import { dayKey, monthKey } from '../../../types/readingActivity.ts'
+import { readingRhythm } from '../../../utils/readingRhythm.ts'
+
+export function useReadingStats(goalMinutes: number) {
+  const [days, setDays] = useState<ReadingDayRecord[]>([])
+  const [coveredDays, setCoveredDays] = useState<string[]>([])
+  const [savedWords, setSavedWords] = useState(0)
+  const [booksInLibrary, setBooksInLibrary] = useState(0)
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+
+  useEffect(() => {
+    let active = true
+    Promise.all([listReadingDays(), listReadingProtections(), listVocabulary(), listBooks()])
+      .then(([rows, covered, words, books]) => {
+        if (!active) return
+        setDays(rows)
+        setCoveredDays(covered)
+        setSavedWords(words.length)
+        setBooksInLibrary(books.length)
+        setStatus('ready')
+      })
+      .catch(() => {
+        if (!active) return
+        setStatus('error')
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const stats = useMemo(() => buildStats(days, coveredDays, goalMinutes), [coveredDays, days, goalMinutes])
+
+  return { status, savedWords, booksInLibrary, ...stats }
+}
+
+function buildStats(days: ReadingDayRecord[], coveredDays: string[], goalMinutes: number) {
+  const today = new Date()
+  const todayId = dayKey(today)
+  const month = monthKey(today)
+  const weekStart = dayKey(startOfWeek(today))
+  const goalMs = goalMinutes * 60 * 1000
+  const byDay = new Map(days.map((day) => [day.id, day]))
+  const rhythm = readingRhythm(byDay, today, new Set(coveredDays))
+
+  const readDays = days.filter((day) => day.totalMs > 0)
+  const totalMs = readDays.reduce((sum, day) => sum + day.totalMs, 0)
+  const longest = readDays.reduce<ReadingDayRecord | null>(
+    (best, day) => (!best || day.totalMs > best.totalMs ? day : best),
+    null,
+  )
+  const monthDays = readDays.filter((day) => day.id.startsWith(month))
+  const weekDays = readDays.filter((day) => day.id >= weekStart && day.id <= todayId)
+  const todayMs = byDay.get(todayId)?.totalMs ?? 0
+
+  const books = new Map<string, { bookId: string; title: string; ms: number }>()
+  for (const day of readDays) {
+    for (const book of day.books) {
+      const current = books.get(book.bookId)
+      books.set(book.bookId, {
+        bookId: book.bookId,
+        title: book.title,
+        ms: (current?.ms ?? 0) + book.ms,
+      })
+    }
+  }
+
+  return {
+    todayMs,
+    weekBars: buildWeekBars(byDay, today),
+    weekMs: weekDays.reduce((sum, day) => sum + day.totalMs, 0),
+    weekDays: weekDays.length,
+    monthMs: monthDays.reduce((sum, day) => sum + day.totalMs, 0),
+    monthDays: monthDays.length,
+    monthGoalDays: monthDays.filter((day) => day.totalMs >= goalMs).length,
+    totalMs,
+    readDayCount: readDays.length,
+    goalDays: readDays.filter((day) => day.totalMs >= goalMs).length,
+    booksRead: books.size,
+    averageMs: readDays.length > 0 ? totalMs / readDays.length : 0,
+    longest,
+    rhythmDays: rhythm.days,
+    protectionsUsed: coveredDays.length,
+    topBooks: [...books.values()].sort((a, b) => b.ms - a.ms).slice(0, 5),
+  }
+}
+
+const WEEKDAY_LABELS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'] as const
+
+export interface WeekBar {
+  id: string
+  label: string
+  ms: number
+  isToday: boolean
+}
+
+function buildWeekBars(byDay: Map<string, ReadingDayRecord>, today: Date): WeekBar[] {
+  const start = startOfWeek(today)
+  const todayId = dayKey(today)
+  return WEEKDAY_LABELS.map((label, index) => {
+    const date = new Date(start)
+    date.setDate(start.getDate() + index)
+    const id = dayKey(date)
+    return { id, label, ms: byDay.get(id)?.totalMs ?? 0, isToday: id === todayId }
+  })
+}
+
+function startOfWeek(today: Date): Date {
+  const date = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  const offset = (date.getDay() + 6) % 7
+  date.setDate(date.getDate() - offset)
+  return date
+}

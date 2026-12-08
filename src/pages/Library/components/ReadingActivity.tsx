@@ -1,14 +1,17 @@
-import { Box, Popover, Tooltip, Typography, useTheme } from '@mui/material'
+import LocalFireDepartmentRoundedIcon from '@mui/icons-material/LocalFireDepartmentRounded'
+import { Box, Button, Popover, Tooltip, Typography, useTheme } from '@mui/material'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatReadingGoal, readingGoalMinuteOptions } from '../../../types/preferences.ts'
 import type { ReadingDayRecord } from '../../../types/readingActivity.ts'
 import {
+  MONTHLY_READING_PROTECTIONS,
   dayKey,
   formatReadingDuration,
   parseDayKey,
   readingLevel,
   readingShadeLabels,
 } from '../../../types/readingActivity.ts'
+import { readingRhythm, rescueDay } from '../../../utils/readingRhythm.ts'
 
 const CELL = 11
 const GAP = 3
@@ -18,11 +21,17 @@ export function ReadingActivity({
   goalMinutes,
   onGoalMinutes,
   accent,
+  monochrome,
+  coveredDays,
+  onProtect,
 }: {
   days: ReadingDayRecord[]
   goalMinutes: number
   onGoalMinutes: (minutes: number) => void
   accent: string
+  monochrome: boolean
+  coveredDays: string[]
+  onProtect: (day: string) => void
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -33,8 +42,10 @@ export function ReadingActivity({
   const todayStamp = today.getTime()
   const weeks = useMemo(() => buildWeeks(new Date(todayStamp)), [todayStamp])
   const counted = days.filter((day) => day.totalMs > 0).length
-  const streak = currentStreak(byDay, today)
-  const best = bestStreak(days)
+  const covered = useMemo(() => new Set(coveredDays), [coveredDays])
+  const rhythm = readingRhythm(byDay, today, covered)
+  const rescue = rescueDay(rhythm)
+  const protectionsLeft = Math.max(0, MONTHLY_READING_PROTECTIONS - coveredDays.length)
   const todayRecord = byDay.get(dayKey(today))
   const todayMs = todayRecord?.totalMs ?? 0
   const selected = selectedKey ? byDay.get(selectedKey) : undefined
@@ -64,11 +75,45 @@ export function ReadingActivity({
           último ano
         </Typography>
       </Box>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        {counted} {counted === 1 ? 'dia de leitura' : 'dias de leitura'}
-        {streak > 0 ? ` · sequência de ${streak}` : ''}
-        {best > streak ? ` · recorde ${best}` : ''}
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1.5 }}>
+        <Typography variant="body2" color="text.secondary">
+          {counted} {counted === 1 ? 'dia de leitura' : 'dias de leitura'}
+        </Typography>
+        <ReadingFlame
+          days={rhythm.days}
+          lit={rhythm.lit}
+          accent={accent}
+          monochrome={monochrome}
+          protectionsLeft={protectionsLeft}
+        />
+      </Box>
+      {rescue && protectionsLeft > 0 && (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+            mb: 1.5,
+            px: 1.25,
+            py: 1,
+            borderRadius: '8px',
+            bgcolor: 'action.hover',
+          }}
+        >
+          <Typography variant="body2" sx={{ lineHeight: 1.4 }}>
+            Dois dias úteis ficaram em branco. Dá para manter o fogo ({protectionsLeft} de {MONTHLY_READING_PROTECTIONS} neste mês).
+          </Typography>
+          <Button size="small" variant="contained" onClick={() => onProtect(rescue)} sx={{ flexShrink: 0 }}>
+            Manter
+          </Button>
+        </Box>
+      )}
+      {rhythm.lit && rhythm.recentMisses.length === 1 && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          Um dia útil em branco ainda cabe. O próximo apagaria o fogo, e aí dá para usar uma proteção.
+        </Typography>
+      )}
 
       <TodayReading
         ms={todayMs}
@@ -326,31 +371,45 @@ function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
 }
 
-function currentStreak(byDay: Map<string, ReadingDayRecord>, today: Date): number {
-  const cursor = startOfDay(today)
-  if ((byDay.get(dayKey(cursor))?.totalMs ?? 0) <= 0) {
-    cursor.setDate(cursor.getDate() - 1)
-  }
-  let streak = 0
-  while ((byDay.get(dayKey(cursor))?.totalMs ?? 0) > 0) {
-    streak += 1
-    cursor.setDate(cursor.getDate() - 1)
-  }
-  return streak
+function ReadingFlame({
+  days,
+  lit,
+  accent,
+  monochrome,
+  protectionsLeft,
+}: {
+  days: number
+  lit: boolean
+  accent: string
+  monochrome: boolean
+  protectionsLeft: number
+}) {
+  const hint = lit
+    ? `${days} ${days === 1 ? 'dia lido' : 'dias lidos'} neste ritmo. Cada dia de leitura aumenta, inclusive no fim de semana. Sem ler no fim de semana, o fogo continua. Um dia útil em branco também. No segundo, dá para manter com uma proteção (${protectionsLeft} de ${MONTHLY_READING_PROTECTIONS} neste mês).`
+    : `O fogo acende no dia em que você lê. Fim de semana sem leitura não apaga. Proteções restantes neste mês: ${protectionsLeft}.`
+
+  return (
+    <Tooltip title={hint} enterTouchDelay={0}>
+      <Box
+        sx={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 0.25,
+          color: lit ? accent : 'text.disabled',
+          opacity: lit ? 1 : 0.55,
+        }}
+      >
+        <LocalFireDepartmentRoundedIcon
+          sx={{ fontSize: 22, color: lit ? (monochrome ? accent : '#e07a3d') : 'inherit' }}
+        />
+        {lit && days > 0 && (
+          <Typography component="span" sx={{ fontWeight: 700, fontSize: 14, lineHeight: 1 }}>
+            {days}
+          </Typography>
+        )}
+      </Box>
+    </Tooltip>
+  )
 }
 
-function bestStreak(days: ReadingDayRecord[]): number {
-  const keys = new Set(days.filter((day) => day.totalMs > 0).map((day) => day.id))
-  if (keys.size === 0) return 0
-  const sorted = [...keys].sort()
-  let best = 1
-  let run = 1
-  for (let index = 1; index < sorted.length; index += 1) {
-    const previous = parseDayKey(sorted[index - 1]!)
-    const current = parseDayKey(sorted[index]!)
-    const diff = Math.round((current.getTime() - previous.getTime()) / 86400000)
-    run = diff === 1 ? run + 1 : 1
-    if (run > best) best = run
-  }
-  return best
-}
+/** Loose rhythm: weekends are optional, and one missed weekday does not put the fire out. */

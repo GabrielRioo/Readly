@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
-import { listReadingDays } from '../../../services/readingActivityStorage.ts'
+import { coverReadingDay, listReadingDays, listReadingProtections } from '../../../services/readingActivityStorage.ts'
 import type { ReadingDayRecord } from '../../../types/readingActivity.ts'
 
 export function useReadingActivity() {
   const [days, setDays] = useState<ReadingDayRecord[]>([])
+  const [coveredDays, setCoveredDays] = useState<string[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
 
   const reload = useCallback(async () => {
-    const rows = await listReadingDays()
+    const [rows, covered] = await Promise.all([listReadingDays(), listReadingProtections()])
     setDays(rows)
+    setCoveredDays(covered)
     setStatus('ready')
   }, [])
 
@@ -30,5 +32,10 @@ export function useReadingActivity() {
     }
   }, [reload])
 
-  return { days, status, reload }
+  async function protect(day: string) {
+    await coverReadingDay(day)
+    await reload()
+  }
+
+  return { days, coveredDays, status, reload, protect }
 }

@@ -1,3 +1,4 @@
+import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined'
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import StyleOutlinedIcon from '@mui/icons-material/StyleOutlined'
@@ -10,6 +11,7 @@ const tabs = [
   { label: 'Início', value: '/', icon: <MenuBookOutlinedIcon /> },
   { label: 'Vocabulário', value: '/vocabulary', icon: <TranslateOutlinedIcon /> },
   { label: 'FlashCards', value: '/flashcards', icon: <StyleOutlinedIcon /> },
+  { label: 'Estatísticas', value: '/progress', icon: <InsightsOutlinedIcon /> },
   { label: 'Ajustes', value: '/settings', icon: <SettingsOutlinedIcon /> },
 ]
 
