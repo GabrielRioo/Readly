@@ -265,7 +265,7 @@ function TodayReading({
             onChange={(event) => onGoalMinutes(Number(event.target.value))}
             sx={{
               minHeight: 32,
-              borderRadius: '6px',
+              borderRadius: '8px',
               border: '1px solid',
               borderColor: 'divider',
               bgcolor: 'transparent',

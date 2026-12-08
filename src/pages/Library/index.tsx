@@ -123,7 +123,7 @@ export function LibraryPage() {
         <Button
           sx={{
             mt: 3,
-            borderRadius: 999,
+            borderRadius: '8px',
             border: '1px solid',
             borderColor: 'divider',
             bgcolor: 'background.paper',

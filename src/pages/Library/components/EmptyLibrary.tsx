@@ -19,7 +19,7 @@ export function EmptyLibrary({ onAdd }: { onAdd: () => void }) {
           height: 72,
           mx: 'auto',
           mb: 2.5,
-          borderRadius: '22px',
+          borderRadius: '8px',
           display: 'grid',
           placeItems: 'center',
           color: '#1f4d3a',

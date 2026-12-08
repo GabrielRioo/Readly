@@ -3,16 +3,12 @@ import { Box } from '@mui/material'
 import type { PageRibbonMarker } from '../../../types/book.ts'
 
 export function PageRibbonBookmark({
-  scrollerHeight,
-  scrollTop,
   sectionIndex,
   marker,
   expanded,
   accent,
   onToggle,
 }: {
-  scrollerHeight: number
-  scrollTop: number
   sectionIndex: number
   marker: PageRibbonMarker | null
   expanded: boolean
@@ -20,10 +16,6 @@ export function PageRibbonBookmark({
   onToggle: () => void
 }) {
   const activeOnSection = marker && marker.sectionIndex === sectionIndex
-  const markerTop =
-    activeOnSection && scrollerHeight > 0
-      ? marker.scrollRatio * scrollerHeight
-      : scrollTop + 72
 
   return (
     <Box
@@ -40,8 +32,8 @@ export function PageRibbonBookmark({
       className={`page-ribbon-bookmark${expanded ? ' page-ribbon-bookmark-expanded' : ''}`}
       sx={{
         position: 'absolute',
-        right: 4,
-        top: markerTop,
+        right: 0,
+        top: 8,
         zIndex: 6,
         border: 0,
         padding: 0,

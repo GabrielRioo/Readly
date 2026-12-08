@@ -23,8 +23,11 @@ export function AppShell() {
   const kindle = preferences.theme === 'kindle'
 
   return (
-    <Box sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column' }} className="app-shell">
-      <Box component="main" sx={{ flex: 1, width: '100%', maxWidth: 920, mx: 'auto' }}>
+    <Box
+      className="app-shell"
+      sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '100%', overflowX: 'hidden' }}
+    >
+      <Box component="main" sx={{ flex: 1, width: '100%', maxWidth: 920, mx: 'auto', minWidth: 0 }}>
         <Outlet />
       </Box>
       <BottomNavigation
@@ -34,6 +37,9 @@ export function AppShell() {
         sx={{
           position: 'sticky',
           bottom: 0,
+          width: '100%',
+          maxWidth: '100%',
+          overflow: 'hidden',
           borderTop: '1px solid',
           borderColor: 'divider',
           bgcolor: kindle ? '#efece4' : 'background.paper',
@@ -41,6 +47,21 @@ export function AppShell() {
           backdropFilter: kindle ? 'none' : 'blur(10px)',
           pb: 'env(safe-area-inset-bottom)',
           height: 'calc(56px + env(safe-area-inset-bottom))',
+          '& .MuiBottomNavigationAction-root': {
+            minWidth: 0,
+            maxWidth: 'none',
+            flex: '1 1 0',
+            px: 0.25,
+          },
+          '& .MuiBottomNavigationAction-label': {
+            fontSize: '0.62rem',
+            lineHeight: 1.15,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            width: '100%',
+            '&.Mui-selected': { fontSize: '0.62rem' },
+          },
         }}
       >
         {tabs.map((tab) => (

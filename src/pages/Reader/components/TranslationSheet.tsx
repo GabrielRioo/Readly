@@ -127,18 +127,18 @@ export function TranslationSheet({
           top: popupPos.top,
           left: popupPos.left,
           width: `min(${POPUP_WIDTH}px, calc(100vw - ${POPUP_MARGIN * 2}px))`,
-          borderRadius: isKindle ? '10px' : '16px',
+          borderRadius: '8px',
           boxShadow: softShadow,
         }
       : placement === 'top'
         ? {
             flexShrink: 0,
-            borderRadius: isKindle ? '0 0 10px 10px' : '0 0 18px 18px',
+            borderRadius: '0 0 8px 8px',
             boxShadow: softShadow,
           }
         : {
             flexShrink: 0,
-            borderRadius: isKindle ? '10px 10px 0 0' : '18px 18px 0 0',
+            borderRadius: '8px 8px 0 0',
             boxShadow: softShadow,
           }
 

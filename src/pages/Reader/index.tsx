@@ -79,7 +79,6 @@ export function ReaderPage() {
   const [rulerTop, setRulerTop] = useState(120)
   const [rulerBand, setRulerBand] = useState(36)
   const [ribbonExpanded, setRibbonExpanded] = useState(false)
-  const [scrollMetrics, setScrollMetrics] = useState({ top: 0, height: 0 })
   const [ttsAutoScroll, setTtsAutoScroll] = useState(true)
   const sectionKey = reader.section ? `${reader.book?.id ?? ''}:${reader.section.index}` : ''
   const pageTranslation = usePageTranslation()
@@ -113,17 +112,6 @@ export function ReaderPage() {
     const ratio = max <= 0 ? 0 : scroller.scrollTop / max
     void reader.setPageRibbonMarker(ratio)
   }, [reader, scrollerRef])
-
-  useEffect(() => {
-    const scroller = scrollerRef.current
-    if (!scroller) return
-    const onScroll = () => {
-      setScrollMetrics({ top: scroller.scrollTop, height: scroller.scrollHeight })
-    }
-    onScroll()
-    scroller.addEventListener('scroll', onScroll, { passive: true })
-    return () => scroller.removeEventListener('scroll', onScroll)
-  }, [scrollerRef, sectionKey])
 
   useEffect(() => {
     pageTranslation.clear()
@@ -702,8 +690,6 @@ export function ReaderPage() {
           />
         </Box>
         <PageRibbonBookmark
-          scrollerHeight={scrollMetrics.height}
-          scrollTop={scrollMetrics.top}
           sectionIndex={section.index}
           marker={book.pageRibbon}
           expanded={ribbonExpanded}

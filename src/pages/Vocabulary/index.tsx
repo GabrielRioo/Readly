@@ -78,7 +78,7 @@ export function VocabularyPage() {
                     display: 'flex',
                     gap: 1,
                     alignItems: 'center',
-                    borderRadius: 2,
+                    borderRadius: '8px',
                     px: 1,
                     py: 0.75,
                     mx: -1,

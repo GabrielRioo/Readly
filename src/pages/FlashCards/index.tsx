@@ -172,7 +172,7 @@ export function FlashCardsPage() {
                 }}
                 sx={{
                   minHeight: 220,
-                  borderRadius: 3,
+                  borderRadius: '8px',
                   px: 2.5,
                   py: 3,
                   display: 'grid',
@@ -380,7 +380,7 @@ function Stat({ label, value }: { label: string; value: number }) {
   return (
     <Box
       sx={{
-        borderRadius: 2,
+        borderRadius: '8px',
         px: 1.25,
         py: 1,
         bgcolor: 'action.hover',

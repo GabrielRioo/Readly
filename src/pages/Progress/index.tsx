@@ -121,7 +121,7 @@ export function ProgressPage() {
               />
             </Box>
             {stats.longest && (
-              <Box sx={{ mt: 1, px: 1.25, py: 1.05, borderRadius: '12px', bgcolor: 'action.hover' }}>
+              <Box sx={{ mt: 1, px: 1.25, py: 1.05, borderRadius: '8px', bgcolor: 'action.hover' }}>
                 <Typography variant="body2" color="text.secondary">
                   Dia mais longo
                 </Typography>
@@ -182,7 +182,7 @@ function Panel({ children }: { children: ReactNode }) {
       sx={{
         px: 1.75,
         py: 1.6,
-        borderRadius: '16px',
+        borderRadius: '8px',
         bgcolor: 'background.paper',
         border: '1px solid',
         borderColor: 'divider',
@@ -217,7 +217,7 @@ function Tile({ value, label, wide = false }: { value: string; label: string; wi
       sx={{
         px: 1.25,
         py: 1.05,
-        borderRadius: '12px',
+        borderRadius: '8px',
         bgcolor: 'action.hover',
         minWidth: 0,
         gridColumn: wide ? '1 / -1' : undefined,

@@ -7,7 +7,7 @@ const shared: ThemeOptions = {
     h1: { fontWeight: 600, letterSpacing: '-0.03em', fontSize: '2rem' },
     h2: { fontWeight: 600, letterSpacing: '-0.03em', fontSize: '1.5rem' },
   },
-  shape: { borderRadius: 14 },
+  shape: { borderRadius: 8 },
   components: {
     MuiIconButton: {
       styleOverrides: {
@@ -16,7 +16,7 @@ const shared: ThemeOptions = {
     },
     MuiAlert: {
       styleOverrides: {
-        root: { borderRadius: 14 },
+        root: { borderRadius: 8 },
       },
     },
   },
@@ -159,7 +159,7 @@ export const kindleAppTheme = buildTheme(
     MuiAlert: {
       styleOverrides: {
         root: {
-          borderRadius: 10,
+          borderRadius: 8,
           backgroundColor: '#e7e4db',
           color: '#2a2a2a',
           border: '1px solid #c7c3b8',

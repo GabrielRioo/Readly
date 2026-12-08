@@ -42,8 +42,11 @@ export function ReaderToolbar({
       sx={{
         display: 'flex',
         alignItems: 'center',
-        gap: 0.5,
+        gap: 0.25,
         px: 0.5,
+        minWidth: 0,
+        maxWidth: '100%',
+        overflow: 'hidden',
         pt: 'env(safe-area-inset-top)',
         borderBottom: `1px solid ${theme.muted}33`,
         background: theme.background,

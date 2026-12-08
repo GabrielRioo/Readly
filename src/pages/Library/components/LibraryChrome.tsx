@@ -98,7 +98,7 @@ export function LibraryChrome({
         sx={{
           mb: 1.5,
           '& .MuiOutlinedInput-root': {
-            borderRadius: 999,
+            borderRadius: '8px',
             bgcolor: 'background.paper',
             minHeight: 46,
           },
