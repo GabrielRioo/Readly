@@ -48,6 +48,7 @@ import { TranslationSheet } from './components/TranslationSheet.tsx'
 import { TtsHighlightOverlay } from './components/TtsHighlightOverlay.tsx'
 import { usePageTranslation } from './hooks/usePageTranslation.ts'
 import { useReaderDocument } from './hooks/useReaderDocument.ts'
+import { useReadingClock } from './hooks/useReadingClock.ts'
 import { useReadingScroll } from './hooks/useReadingScroll.ts'
 import { useRulerMarginScroll } from './hooks/useRulerMarginScroll.ts'
 import { useSectionVocabulary } from './hooks/useSectionVocabulary.ts'
@@ -62,6 +63,7 @@ export function ReaderPage() {
   const location = useLocation()
   const { preferences, update } = usePreferences()
   const reader = useReaderDocument(bookId)
+  useReadingClock(reader.book?.id, reader.book?.title, reader.status === 'ready')
   const lookup = useTextLookup()
   const speech = useSpeech(preferences.speechRate, preferences.voiceURI)
   const theme = readerThemes[preferences.theme]

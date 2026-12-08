@@ -16,14 +16,17 @@ import { nextReaderTheme, readerThemes } from '../../theme/readerThemes.ts'
 import type { BookSummary } from '../../types/book.ts'
 import { errorMessage } from '../../utils/text.ts'
 import { BookList } from './components/BookList.tsx'
+import { ReadingActivity } from './components/ReadingActivity.tsx'
 import { EditBookDialog } from './components/EditBookDialog.tsx'
 import { EmptyLibrary } from './components/EmptyLibrary.tsx'
 import { LibraryChrome } from './components/LibraryChrome.tsx'
 import { useLibrary } from './hooks/useLibrary.ts'
+import { useReadingActivity } from './hooks/useReadingActivity.ts'
 import { useLibraryFilters } from './hooks/useLibraryFilters.ts'
 
 export function LibraryPage() {
   const library = useLibrary()
+  const reading = useReadingActivity()
   const filters = useLibraryFilters(library.books)
   const { preferences, update } = usePreferences()
   const install = useInstallPrompt()
@@ -102,6 +105,10 @@ export function LibraryPage() {
 
       {library.status === 'ready' && filters.visible.length > 0 && (
         <BookList books={filters.visible} onEdit={setPendingEdit} onDelete={setPendingDelete} />
+      )}
+
+      {reading.status === 'ready' && (
+        <ReadingActivity days={reading.days} ink={preferences.theme === 'kindle'} />
       )}
 
       {install.canInstall && (
