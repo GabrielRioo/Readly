@@ -1,4 +1,7 @@
+import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined'
 import HelpOutlineOutlinedIcon from '@mui/icons-material/HelpOutlineOutlined'
+import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined'
+import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined'
 import VolumeUpOutlinedIcon from '@mui/icons-material/VolumeUpOutlined'
 import {
   Alert,
@@ -8,13 +11,14 @@ import {
   IconButton,
   Typography,
 } from '@mui/material'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePreferences } from '../../hooks/usePreferences.ts'
 import { useSpeech } from '../../hooks/useSpeech.ts'
 import type { ReaderNavigationState } from '../../types/readerNavigation.ts'
+import { FlashcardReportDialog } from './components/FlashcardReportDialog.tsx'
 import { FlashCardsHelpDialog } from './components/FlashCardsHelpDialog.tsx'
-import { useFlashCards } from './hooks/useFlashCards.ts'
+import { flashcardMnemonicHint, useFlashCards } from './hooks/useFlashCards.ts'
 
 export function FlashCardsPage() {
   const flash = useFlashCards()
@@ -22,6 +26,16 @@ export function FlashCardsPage() {
   const speech = useSpeech(preferences.speechRate, preferences.voiceURI)
   const navigate = useNavigate()
   const [helpOpen, setHelpOpen] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
+  const [showContextHint, setShowContextHint] = useState(false)
+  const [showMnemonicHint, setShowMnemonicHint] = useState(false)
+  const [usedHint, setUsedHint] = useState(false)
+
+  useEffect(() => {
+    setShowContextHint(false)
+    setShowMnemonicHint(false)
+    setUsedHint(false)
+  }, [flash.current?.id])
 
   return (
     <Box sx={{ px: 2, pt: 'calc(20px + env(safe-area-inset-top))', pb: 3 }}>
@@ -103,6 +117,49 @@ export function FlashCardsPage() {
                 Card {flash.sessionDone + 1} · restantes {flash.queueLength}
               </Typography>
 
+              {!flash.flipped && (
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                  <Button
+                    size="small"
+                    variant={showContextHint ? 'contained' : 'outlined'}
+                    startIcon={<MenuBookOutlinedIcon />}
+                    disabled={!flash.current.context}
+                    onClick={() => {
+                      setShowContextHint((value) => !value)
+                      setUsedHint(true)
+                    }}
+                  >
+                    Contexto
+                  </Button>
+                  <Button
+                    size="small"
+                    variant={showMnemonicHint ? 'contained' : 'outlined'}
+                    startIcon={<LightbulbOutlinedIcon />}
+                    onClick={() => {
+                      setShowMnemonicHint((value) => !value)
+                      setUsedHint(true)
+                    }}
+                  >
+                    Dica
+                  </Button>
+                </Box>
+              )}
+
+              {!flash.flipped && showContextHint && flash.current.context && (
+                <Box sx={{ px: 0.5 }}>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 0.35 }}>
+                    Trecho completo
+                  </Typography>
+                  <Typography lang="en" component="div" sx={{ fontStyle: 'italic', lineHeight: 1.45 }}>
+                    {highlightTermInContext(flash.current.context, flash.current.source)}
+                  </Typography>
+                </Box>
+              )}
+
+              {!flash.flipped && showMnemonicHint && (
+                <HintBlock translation={flash.current.translation} />
+              )}
+
               <Box
                 onClick={flash.flip}
                 role="button"
@@ -148,6 +205,17 @@ export function FlashCardsPage() {
                   </>
                 ) : (
                   <Box sx={{ width: '100%' }}>
+                    <Typography
+                      lang="en"
+                      sx={{
+                        fontFamily: '"Literata Variable", Palatino, serif',
+                        fontSize: '1.35rem',
+                        fontWeight: 650,
+                        mb: 1,
+                      }}
+                    >
+                      {flash.current.source}
+                    </Typography>
                     <Typography sx={{ fontSize: '1.55rem', fontWeight: 650, mb: 1.5 }}>
                       {flash.current.translation}
                     </Typography>
@@ -156,8 +224,8 @@ export function FlashCardsPage() {
                         <Typography variant="body2" color="text.secondary" sx={{ mb: 0.35 }}>
                           Contexto
                         </Typography>
-                        <Typography lang="en" sx={{ fontStyle: 'italic', lineHeight: 1.45 }}>
-                          {flash.current.context}
+                        <Typography lang="en" component="div" sx={{ fontStyle: 'italic', lineHeight: 1.45 }}>
+                          {highlightTermInContext(flash.current.context, flash.current.source)}
                         </Typography>
                         {flash.current.contextTranslation && (
                           <Typography sx={{ mt: 0.75, lineHeight: 1.45, opacity: 0.9 }}>
@@ -198,7 +266,24 @@ export function FlashCardsPage() {
                     Abrir no livro
                   </Button>
                 )}
+                <IconButton aria-label="Reportar ou corrigir tradução" onClick={() => setReportOpen(true)}>
+                  <FlagOutlinedIcon />
+                </IconButton>
               </Box>
+              <FlashcardReportDialog
+                open={reportOpen}
+                source={flash.current.source}
+                translation={flash.current.translation}
+                onClose={() => setReportOpen(false)}
+                onSave={(value) => {
+                  void flash.fixTranslation(flash.current!.id, value)
+                  setReportOpen(false)
+                }}
+                onRemove={() => {
+                  void flash.removeCard(flash.current!.id)
+                  setReportOpen(false)
+                }}
+              />
 
               {flash.flipped ? (
                 <Box
@@ -210,8 +295,20 @@ export function FlashCardsPage() {
                 >
                   <GradeButton label="Errei" hint="10 min" color="#b42318" onClick={() => void flash.grade('again')} />
                   <GradeButton label="Difícil" hint="curto" color="#b54708" onClick={() => void flash.grade('hard')} />
-                  <GradeButton label="Bem" hint="normal" color="#027a48" onClick={() => void flash.grade('good')} />
-                  <GradeButton label="Fácil" hint="longo" color="#175cd3" onClick={() => void flash.grade('easy')} />
+                  <GradeButton
+                    label="Bem"
+                    hint="normal"
+                    color="#027a48"
+                    disabled={usedHint}
+                    onClick={() => void flash.grade('good')}
+                  />
+                  <GradeButton
+                    label="Fácil"
+                    hint="longo"
+                    color="#175cd3"
+                    disabled={usedHint}
+                    onClick={() => void flash.grade('easy')}
+                  />
                 </Box>
               ) : (
                 <Button variant="contained" onClick={flash.flip}>
@@ -223,6 +320,59 @@ export function FlashCardsPage() {
         </>
       )}
     </Box>
+  )
+}
+
+function HintBlock({ translation }: { translation: string }) {
+  const hint = flashcardMnemonicHint(translation)
+  return (
+    <Box sx={{ px: 0.5, display: 'grid', gap: 0.75 }}>
+      <Box>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 0.35 }}>
+          Letras
+        </Typography>
+        <Typography sx={{ fontSize: '1.1rem', letterSpacing: '0.04em' }}>{hint.mask}</Typography>
+      </Box>
+      {hint.ideas.length > 0 && (
+        <Box>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 0.35 }}>
+            Possíveis ideias
+          </Typography>
+          {hint.ideas.map((idea) => (
+            <Typography key={idea} sx={{ lineHeight: 1.45 }}>
+              {idea}
+            </Typography>
+          ))}
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+function highlightTermInContext(context: string, term: string) {
+  const needle = term.replace(/\s+/g, ' ').trim()
+  if (!needle) return context
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const parts = context.split(new RegExp(`(${escaped})`, 'ig'))
+  return parts.map((part, index) =>
+    part.toLowerCase() === needle.toLowerCase() ? (
+      <Box
+        key={`${part}-${index}`}
+        component="mark"
+        sx={{
+          bgcolor: 'primary.main',
+          color: 'primary.contrastText',
+          px: 0.45,
+          borderRadius: 0.6,
+          fontStyle: 'normal',
+          fontWeight: 700,
+        }}
+      >
+        {part}
+      </Box>
+    ) : (
+      <span key={`${part}-${index}`}>{part}</span>
+    ),
   )
 }
 
@@ -249,15 +399,18 @@ function GradeButton({
   label,
   hint,
   color,
+  disabled,
   onClick,
 }: {
   label: string
   hint: string
   color: string
+  disabled?: boolean
   onClick: () => void
 }) {
   return (
     <Button
+      disabled={disabled}
       onClick={onClick}
       sx={{
         flexDirection: 'column',

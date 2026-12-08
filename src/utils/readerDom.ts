@@ -269,10 +269,62 @@ export function getVocabularyMarkRect(root: HTMLElement, entryId: string): DOMRe
   return mark.getBoundingClientRect()
 }
 
-function scrollMarkIntoView(scroller: HTMLElement, mark: HTMLElement): void {
+function scrollMarkIntoView(scroller: HTMLElement, mark: HTMLElement, behavior: ScrollBehavior = 'smooth'): void {
   const scrollerTop = scroller.getBoundingClientRect().top
   const markTop = mark.getBoundingClientRect().top
-  scroller.scrollTop += markTop - scrollerTop - 24
+  const nextTop = scroller.scrollTop + (markTop - scrollerTop - 24)
+  if (behavior === 'smooth') {
+    scroller.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' })
+  } else {
+    scroller.scrollTop = Math.max(0, nextTop)
+  }
+}
+
+export function scrollToRatio(scroller: HTMLElement, ratio: number, behavior: ScrollBehavior = 'smooth'): void {
+  const max = scroller.scrollHeight - scroller.clientHeight
+  const top = max > 0 ? max * clampRatio(ratio) : 0
+  if (behavior === 'smooth') scroller.scrollTo({ top, behavior: 'smooth' })
+  else scroller.scrollTop = top
+}
+
+function clampRatio(value: number): number {
+  return Math.min(1, Math.max(0, value))
+}
+
+export function isPointOverReaderText(root: HTMLElement, clientX: number): boolean {
+  const column = root.classList.contains('reader-html')
+    ? root
+    : root.querySelector<HTMLElement>('.reader-html')
+  if (!column) return false
+  const rect = column.getBoundingClientRect()
+  const pad = 6
+  return clientX >= rect.left - pad && clientX <= rect.right + pad
+}
+
+export function extractParagraphTexts(root: HTMLElement): string[] {
+  const blocks = [...root.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, li, blockquote')]
+  if (blocks.length === 0) {
+    const plain = collectPlainText(root).replace(/\s+/g, ' ').trim()
+    return plain ? [plain] : []
+  }
+  return blocks
+    .map((node) => paragraphPlainText(node))
+    .filter(Boolean)
+}
+
+function paragraphPlainText(node: HTMLElement): string {
+  const clone = node.cloneNode(true) as HTMLElement
+  clone.querySelectorAll('br').forEach((br) => br.replaceWith('\n'))
+  return (clone.textContent ?? '').replace(/[ \t]*\n[ \t]*/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+/** Sentences inside a paragraph, keeping the original reading order. */
+export function splitIntoSentences(paragraph: string): string[] {
+  const flat = paragraph.replace(/\s+/g, ' ').trim()
+  if (!flat) return []
+  const parts = flat.split(/(?<=[.!?…])\s+(?=["“”']?[A-ZÀ-ÖØ-Þ])/u)
+  const sentences = parts.map((part) => part.trim()).filter(Boolean)
+  return sentences.length > 0 ? sentences : [flat]
 }
 
 function collectPlainText(root: HTMLElement): string {

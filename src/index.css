@@ -187,6 +187,28 @@ select {
   margin: 0 0 1em;
 }
 
+.reader-bilingual-paragraph {
+  margin: 0 0 1.15em;
+}
+
+.reader-bilingual-pair {
+  margin: 0 0 0.95em;
+}
+
+.reader-html p.reader-bilingual-original,
+.reader-html p.reader-bilingual-translation {
+  margin: 0;
+}
+
+.reader-bilingual-original {
+  margin-bottom: 0.28em;
+}
+
+.reader-html p.reader-bilingual-translation {
+  color: color-mix(in srgb, currentColor 42%, #8d8d8d);
+  opacity: 0.62;
+}
+
 .reader-html h1,
 .reader-html h2,
 .reader-html h3,
@@ -244,6 +266,10 @@ html[data-app-theme="black"] .tts-highlight-word {
 
 .reading-ruler-layer {
   touch-action: none;
+}
+
+.page-ribbon-bookmark {
+  touch-action: manipulation;
 }
 
 .fade-up {

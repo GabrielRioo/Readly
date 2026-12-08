@@ -116,6 +116,7 @@ function openedFrom(
     format: OpenedReader['format']
     location: OpenedReader['location']
     bookmark?: OpenedReader['bookmark'] | null
+    pageRibbon?: OpenedReader['pageRibbon'] | null
     progress: number
   },
   sectionCount: number,
@@ -135,6 +136,7 @@ function openedFrom(
       page: section.index + 1,
     },
     bookmark: record.bookmark ?? null,
+    pageRibbon: record.pageRibbon ?? null,
     progress: record.progress || readingProgress(count, section.index, record.location.scrollRatio),
     section,
   }

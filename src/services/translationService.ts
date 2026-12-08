@@ -76,6 +76,61 @@ export function shouldUseSentenceContext(text: string): boolean {
   return words.length > 0 && words.length <= MAX_CONTEXT_WORDS
 }
 
+const PAGE_CHUNK_CHARS = 450
+
+/** Translates long plain text in sentence-sized chunks. */
+export async function translateLongText(source: string): Promise<string> {
+  const text = source.replace(/\s+/g, ' ').trim()
+  if (!text) return ''
+  const chunks = splitTranslationChunks(text, PAGE_CHUNK_CHARS)
+  const parts: string[] = []
+  for (const chunk of chunks) {
+    const result = await translateToPortuguese(chunk)
+    parts.push(result.translation)
+  }
+  return parts.join(' ')
+}
+
+/** Parallel English + Portuguese blocks per paragraph. */
+export async function translateParagraphs(
+  paragraphs: string[],
+): Promise<Array<{ original: string; translation: string }>> {
+  const out: Array<{ original: string; translation: string }> = []
+  for (const paragraph of paragraphs) {
+    const original = paragraph.replace(/\s+/g, ' ').trim()
+    if (!original) continue
+    const translation = await translateLongText(original)
+    out.push({ original, translation })
+  }
+  return out
+}
+
+function splitTranslationChunks(text: string, limit: number): string[] {
+  if (text.length <= limit) return [text]
+  const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [text]
+  const chunks: string[] = []
+  let current = ''
+  for (const sentence of sentences) {
+    const part = sentence.trim()
+    if (!part) continue
+    const next = current ? `${current} ${part}` : part
+    if (next.length > limit && current) {
+      chunks.push(current)
+      current = part
+    } else if (part.length > limit) {
+      if (current) chunks.push(current)
+      current = ''
+      for (let i = 0; i < part.length; i += limit) {
+        chunks.push(part.slice(i, i + limit))
+      }
+    } else {
+      current = next
+    }
+  }
+  if (current) chunks.push(current)
+  return chunks
+}
+
 async function requestContextualTranslation(
   phrase: string,
   sentence: string,

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { listDueFlashcards, listVocabulary, reviewVocabularyEntry } from '../../../services/vocabularyStorage.ts'
+import {
+  deleteVocabularyEntry,
+  listDueFlashcards,
+  listVocabulary,
+  reviewVocabularyEntry,
+  updateVocabularyTranslation,
+} from '../../../services/vocabularyStorage.ts'
 import { formatDueLabel, isCardDue, readSrsState } from '../../../services/srsService.ts'
 import type { FlashcardGrade, VocabularyRecord } from '../../../types/vocabulary.ts'
 
@@ -72,6 +78,22 @@ export function useFlashCards() {
     setSessionDone(0)
   }
 
+  async function fixTranslation(id: string, translation: string) {
+    const updated = await updateVocabularyTranslation(id, translation)
+    if (updated) {
+      setAll((rows) => rows.map((entry) => (entry.id === updated.id ? updated : entry)))
+      setQueue((cards) => cards.map((card) => (card.id === updated.id ? updated : card)))
+    }
+  }
+
+  async function removeCard(id: string) {
+    await deleteVocabularyEntry(id)
+    setAll((rows) => rows.filter((entry) => entry.id !== id))
+    setQueue((cards) => cards.filter((card) => card.id !== id))
+    setIndex(0)
+    setFlipped(false)
+  }
+
   return {
     status,
     current,
@@ -82,6 +104,49 @@ export function useFlashCards() {
     sessionDone,
     stats,
     restartSession,
+    fixTranslation,
+    removeCard,
     dueLabel: current ? formatDueLabel(readSrsState(current).dueAt) : null,
   }
+}
+
+export function flashcardMnemonicHint(translation: string): { mask: string; ideas: string[] } {
+  const trimmed = translation.replace(/\s+/g, ' ').trim()
+  if (!trimmed) return { mask: '—', ideas: [] }
+  const senses = splitMeaningSenses(trimmed)
+  return {
+    mask: maskPhrase(trimmed),
+    ideas: senses.slice(0, 3).map(revealMeaningIdea),
+  }
+}
+
+function splitMeaningSenses(translation: string): string[] {
+  const parts = translation
+    .split(/\s*(?:\/|;|\||,|\bou\b)\s*/i)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 1)
+  return parts.length > 0 ? parts : [translation]
+}
+
+function maskPhrase(text: string): string {
+  return text
+    .split(/\s+/)
+    .map((word) => {
+      if (word.length <= 1) return '•'
+      if (word.length <= 3) return `${word[0]}•`
+      return `${word.slice(0, 2)}${'•'.repeat(Math.min(5, word.length - 2))}`
+    })
+    .join(' ')
+}
+
+function revealMeaningIdea(sense: string): string {
+  return sense
+    .split(/\s+/)
+    .map((word) => {
+      const letters = word.replace(/[^\p{L}]/gu, '')
+      if (letters.length <= 3) return `${letters[0] ?? ''}…`
+      const keep = Math.max(3, Math.ceil(letters.length * 0.45))
+      return `${word.slice(0, keep)}…`
+    })
+    .join(' ')
 }

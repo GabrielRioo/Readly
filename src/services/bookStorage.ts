@@ -1,4 +1,11 @@
-import type { BookFormat, BookRecord, BookSummary, ReadingBookmark, ReadingLocation } from '../types/book.ts'
+import type {
+  BookFormat,
+  BookRecord,
+  BookSummary,
+  PageRibbonMarker,
+  ReadingBookmark,
+  ReadingLocation,
+} from '../types/book.ts'
 import { titleFromFileName } from '../utils/text.ts'
 import { validateBookFile } from '../utils/fileValidation.ts'
 import { extractBookCover, refineCoverBlob } from './coverService.ts'
@@ -108,6 +115,13 @@ export async function saveReadingBookmark(
   bookmark: ReadingBookmark | null,
 ): Promise<void> {
   await db.books.update(id, { bookmark })
+}
+
+export async function savePageRibbon(
+  id: string,
+  pageRibbon: PageRibbonMarker | null,
+): Promise<void> {
+  await db.books.update(id, { pageRibbon })
 }
 
 async function ensureCover(book: BookRecord): Promise<BookRecord> {

@@ -14,6 +14,13 @@ export interface ReadingBookmark {
   updatedAt: number
 }
 
+/** Visual page ribbon — where reading stopped on this section (scroll ratio). */
+export interface PageRibbonMarker {
+  sectionIndex: number
+  scrollRatio: number
+  updatedAt: number
+}
+
 export interface BookRecord {
   id: string
   title: string
@@ -24,6 +31,7 @@ export interface BookRecord {
   progress: number
   location: ReadingLocation
   bookmark?: ReadingBookmark | null
+  pageRibbon?: PageRibbonMarker | null
   coverBlob?: Blob | null
   blob: Blob
 }
@@ -54,6 +62,7 @@ export interface OpenedReader {
   sectionTitles: string[]
   location: ReadingLocation
   bookmark: ReadingBookmark | null
+  pageRibbon: PageRibbonMarker | null
   progress: number
   section: ReaderSection
 }

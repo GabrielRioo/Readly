@@ -19,18 +19,35 @@ export function ReadingRuler({
   mode,
   handle,
   accent,
+  top: controlledTop,
+  onTopChange,
+  onBandChange,
 }: {
   scrollerRef: RefObject<HTMLElement | null>
   mode: ReadingRulerMode
   handle: ReadingRulerHandle
   accent: string
+  top?: number
+  onTopChange?: (top: number) => void
+  onBandChange?: (band: number) => void
 }) {
-  const [top, setTop] = useState(120)
+  const [internalTop, setInternalTop] = useState(120)
+  const top = controlledTop ?? internalTop
   const [band, setBand] = useState(DEFAULT_BAND)
   const [dragging, setDragging] = useState(false)
   const draggingRef = useRef(false)
   const startYRef = useRef(0)
   const startTopRef = useRef(0)
+
+  const setTop = useCallback(
+    (value: number | ((current: number) => number)) => {
+      const current = top
+      const next = typeof value === 'function' ? value(current) : value
+      if (onTopChange) onTopChange(next)
+      else setInternalTop(next)
+    },
+    [onTopChange, top],
+  )
 
   const clampTop = useCallback(
     (value: number) => {
@@ -42,8 +59,12 @@ export function ReadingRuler({
   )
 
   useEffect(() => {
+    onBandChange?.(band)
+  }, [band, onBandChange])
+
+  useEffect(() => {
     setTop((current) => clampTop(current))
-  }, [clampTop, mode])
+  }, [clampTop, mode, setTop])
 
   useEffect(() => {
     if (mode === 'off') return

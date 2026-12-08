@@ -1,5 +1,6 @@
 import { isReaderThemeId } from '../theme/readerThemes.ts'
 import {
+  isPageTranslationMode,
   isReadingRulerHandle,
   isReadingRulerMode,
   isTtsFollowMode,
@@ -9,6 +10,7 @@ import {
 } from '../types/preferences.ts'
 import { clamp } from '../utils/text.ts'
 import { db } from './db.ts'
+import { ONLINE_ENGLISH_VOICE_URI } from './ttsService.ts'
 
 /** Shared by Settings, AudioBar and rate normalization. */
 export const speechRates = [0.5, 0.6, 0.75, 1, 1.25, 1.5] as const
@@ -16,15 +18,16 @@ export const speechRates = [0.5, 0.6, 0.75, 1, 1.25, 1.5] as const
 export const defaultPreferences: PreferencesRecord = {
   id: 'app',
   theme: 'default',
-  fontSize: 19,
+  fontSize: 16,
   lineHeight: 1.65,
   speechRate: 1,
-  // Empty = local English voice when available, otherwise online English TTS.
-  voiceURI: '',
+  voiceURI: ONLINE_ENGLISH_VOICE_URI,
   translationPlacement: 'popup',
   readingRuler: 'off',
   readingRulerHandle: 'left',
-  ttsFollowMode: 'full',
+  ttsFollowMode: 'line',
+  readingBrightness: 0,
+  pageTranslationMode: 'inline',
 }
 
 export function normalizePreferences(
@@ -37,7 +40,7 @@ export function normalizePreferences(
     fontSize: clamp(value?.fontSize ?? defaultPreferences.fontSize, 16, 28),
     lineHeight: clamp(value?.lineHeight ?? defaultPreferences.lineHeight, 1.4, 2),
     speechRate,
-    voiceURI: typeof value?.voiceURI === 'string' ? value.voiceURI : '',
+    voiceURI: typeof value?.voiceURI === 'string' ? value.voiceURI : defaultPreferences.voiceURI,
     translationPlacement: isTranslationPlacement(value?.translationPlacement)
       ? value.translationPlacement
       : defaultPreferences.translationPlacement,
@@ -48,6 +51,10 @@ export function normalizePreferences(
       ? value.readingRulerHandle
       : defaultPreferences.readingRulerHandle,
     ttsFollowMode: resolveTtsFollowMode(value),
+    readingBrightness: clamp(value?.readingBrightness ?? defaultPreferences.readingBrightness, 0, 100),
+    pageTranslationMode: isPageTranslationMode(value?.pageTranslationMode)
+      ? value.pageTranslationMode
+      : defaultPreferences.pageTranslationMode,
   }
 }
 

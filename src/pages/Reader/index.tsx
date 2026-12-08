@@ -7,6 +7,7 @@ import { shouldUseSentenceContext } from '../../services/translationService.ts'
 import {
   deleteVocabularyEntry,
   findVocabularyEntry,
+  findVocabularyEntryForSelection,
   getVocabularyEntry,
   saveVocabularyEntry,
   updateVocabularyContext,
@@ -25,6 +26,7 @@ import {
   promoteLookupToBookmark,
   readerPlainText,
   scrollToBookmarkMark,
+  scrollToRatio,
   scrollToVocabularyMark,
   sentenceAroundLookup,
   sentenceAroundVocabulary,
@@ -34,14 +36,20 @@ import {
 import { alignNormalizedToRaw, rawSpanFromNormalized } from '../../utils/speechAlign.ts'
 import { formatPercent } from '../../utils/text.ts'
 import { AudioBar } from './components/AudioBar.tsx'
+import { PageRibbonBookmark } from './components/PageRibbonBookmark.tsx'
+import { PageTranslationView } from './components/PageTranslationView.tsx'
 import { ReaderBody } from './components/ReaderBody.tsx'
 import { ReaderFooter } from './components/ReaderFooter.tsx'
+import { ReaderOptionsMenu } from './components/ReaderOptionsMenu.tsx'
 import { ReaderToolbar } from './components/ReaderToolbar.tsx'
+import { ReadingBrightnessOverlay } from './components/ReadingBrightnessOverlay.tsx'
 import { ReadingRuler } from './components/ReadingRuler.tsx'
 import { TranslationSheet } from './components/TranslationSheet.tsx'
 import { TtsHighlightOverlay } from './components/TtsHighlightOverlay.tsx'
+import { usePageTranslation } from './hooks/usePageTranslation.ts'
 import { useReaderDocument } from './hooks/useReaderDocument.ts'
 import { useReadingScroll } from './hooks/useReadingScroll.ts'
+import { useRulerMarginScroll } from './hooks/useRulerMarginScroll.ts'
 import { useSectionVocabulary } from './hooks/useSectionVocabulary.ts'
 import { useTextGestures } from './hooks/useTextGestures.ts'
 import { useTextLookup } from './hooks/useTextLookup.ts'
@@ -66,11 +74,58 @@ export function ReaderPage() {
   const focusHandledRef = useRef(false)
   const ignoreSelectionRef = useRef(false)
   const [lookupAnchor, setLookupAnchor] = useState<DOMRect | null>(null)
+  const [rulerTop, setRulerTop] = useState(120)
+  const [rulerBand, setRulerBand] = useState(36)
+  const [ribbonExpanded, setRibbonExpanded] = useState(false)
+  const [scrollMetrics, setScrollMetrics] = useState({ top: 0, height: 0 })
+  const [ttsAutoScroll, setTtsAutoScroll] = useState(true)
   const sectionKey = reader.section ? `${reader.book?.id ?? ''}:${reader.section.index}` : ''
+  const pageTranslation = usePageTranslation()
   const vocabulary = useSectionVocabulary(reader.book?.id, reader.section?.index)
   const scrollerRef = useReadingScroll(sectionKey, () => reader.ratioRef.current, (ratio) => {
     void reader.persistRatio(ratio)
   })
+
+  const clampRulerTop = useCallback(
+    (value: number) => {
+      const scroller = scrollerRef.current
+      const max = scroller ? scroller.clientHeight - rulerBand - 8 : window.innerHeight - rulerBand
+      return Math.min(Math.max(8, value), Math.max(8, max))
+    },
+    [rulerBand, scrollerRef],
+  )
+
+  useRulerMarginScroll(
+    scrollerRef,
+    bodyRef,
+    preferences.readingRuler,
+    rulerTop,
+    setRulerTop,
+    clampRulerTop,
+  )
+
+  const syncRibbonAtScroll = useCallback(() => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const max = scroller.scrollHeight - scroller.clientHeight
+    const ratio = max <= 0 ? 0 : scroller.scrollTop / max
+    void reader.setPageRibbonMarker(ratio)
+  }, [reader, scrollerRef])
+
+  useEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const onScroll = () => {
+      setScrollMetrics({ top: scroller.scrollTop, height: scroller.scrollHeight })
+    }
+    onScroll()
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => scroller.removeEventListener('scroll', onScroll)
+  }, [scrollerRef, sectionKey])
+
+  useEffect(() => {
+    pageTranslation.clear()
+  }, [sectionKey, pageTranslation.clear])
 
   const closeLookup = useCallback(() => {
     clearLookupHighlight(bodyRef.current)
@@ -116,7 +171,11 @@ export function ReaderPage() {
         lookup.lookup(text, { context })
         return
       }
-      void findVocabularyEntry(book.id, text).then((entry) => {
+      const fromMark = body ? getLookupMarkLocation(body) : null
+      const location = fromMark
+        ? { sectionIndex: reader.section?.index ?? 0, startOffset: fromMark.startOffset, length: fromMark.length }
+        : undefined
+      void findVocabularyEntryForSelection(book.id, text, location).then((entry) => {
         if (entry) lookup.lookup(text, { saved: true, entryId: entry.id, context })
         else lookup.lookup(text, { context })
       })
@@ -352,10 +411,50 @@ export function ReaderPage() {
     if (speech.status === 'playing') speech.pause()
     else if (speech.status === 'paused') speech.resume()
     else {
+      setTtsAutoScroll(true)
       const plain = readerPlainText(bodyRef.current)
       const aligned = alignNormalizedToRaw(plain)
       void speech.speak(aligned.normalized || section.text)
     }
+  }
+
+  function speakSelection() {
+    const scroller = scrollerRef.current
+    const lockedTop = scroller?.scrollTop ?? 0
+    setTtsAutoScroll(false)
+    void speech.speak(lookup.request?.text ?? '').finally(() => {
+      if (scroller) scroller.scrollTop = lockedTop
+    })
+  }
+
+  function jumpToReadingStop() {
+    const scroller = scrollerRef.current
+    const body = bodyRef.current
+    if (!scroller) return
+    const ribbon = book.pageRibbon
+    if (ribbon && ribbon.sectionIndex === section.index) {
+      scrollToRatio(scroller, ribbon.scrollRatio, 'smooth')
+      return
+    }
+    if (sectionBookmark && body) scrollToBookmarkMark(scroller, body)
+    else if (ribbon && ribbon.sectionIndex !== section.index) {
+      void (async () => {
+        await reader.goTo(ribbon.sectionIndex)
+        window.setTimeout(() => {
+          const nextScroller = scrollerRef.current
+          if (nextScroller) scrollToRatio(nextScroller, ribbon.scrollRatio, 'smooth')
+        }, 60)
+      })()
+    }
+  }
+
+  function togglePageRibbon() {
+    if (ribbonExpanded) {
+      setRibbonExpanded(false)
+      return
+    }
+    syncRibbonAtScroll()
+    setRibbonExpanded(true)
   }
 
   function moveTo(index: number) {
@@ -377,6 +476,8 @@ export function ReaderPage() {
     const placed = promoteLookupToBookmark(body)
     if (!placed) return
     void reader.setBookmark(placed)
+    syncRibbonAtScroll()
+    setRibbonExpanded(true)
     if (scroller) {
       scrollToBookmarkMark(scroller, body)
       const max = scroller.scrollHeight - scroller.clientHeight
@@ -437,10 +538,18 @@ export function ReaderPage() {
       clearLookupHighlight(body)
       vocabulary.upsertLocal(saved)
       lookup.markSaved(saved.id)
+      syncRibbonAtScroll()
+      setRibbonExpanded(true)
     } catch {
       // ignore save failures for personal offline use
     }
   }
+
+  const canJumpToStop = Boolean(
+    (book.pageRibbon && book.pageRibbon.sectionIndex === section.index) ||
+      sectionBookmark ||
+      (book.pageRibbon && book.pageRibbon.sectionIndex !== section.index),
+  )
 
   const translationPanel =
     sheetOpen && lookup.request ? (
@@ -457,7 +566,7 @@ export function ReaderPage() {
         anchorRect={lookupAnchor}
         onClose={closeLookup}
         onBookmark={toggleBookmark}
-        onSpeak={() => void speech.speak(lookup.request?.text ?? '')}
+        onSpeak={speakSelection}
         onSave={() => void toggleSave()}
       />
     ) : null
@@ -483,6 +592,30 @@ export function ReaderPage() {
           const next = rulerCycle[(index + 1) % rulerCycle.length] ?? 'off'
           update({ readingRuler: next })
         }}
+        optionsMenu={
+          <ReaderOptionsMenu
+            theme={theme}
+            brightness={preferences.readingBrightness}
+            pageTranslationMode={preferences.pageTranslationMode}
+            canJumpToStop={canJumpToStop}
+            pageTranslated={pageTranslation.shownMode !== 'off'}
+            pageTranslateBusy={pageTranslation.status === 'loading'}
+            onBrightness={(value) => update({ readingBrightness: value })}
+            onPageTranslationMode={(mode) => update({ pageTranslationMode: mode })}
+            onJumpToReadingStop={jumpToReadingStop}
+            onTranslatePage={() => {
+              if (pageTranslation.shownMode !== 'off') {
+                pageTranslation.clear()
+                return
+              }
+              const body = bodyRef.current
+              if (!body) return
+              const mode =
+                preferences.pageTranslationMode === 'off' ? 'inline' : preferences.pageTranslationMode
+              void pageTranslation.translateSection(body, section.text, mode)
+            }}
+          />
+        }
       />
       {translationPlacement === 'top' && translationPanel}
       <Box
@@ -513,19 +646,40 @@ export function ReaderPage() {
               {reader.error}
             </Typography>
           )}
-          <ReaderBody
-            ref={bodyRef}
-            html={section.html}
-            fontSize={preferences.fontSize}
-            lineHeight={preferences.lineHeight}
-            kindle={theme.id === 'kindle'}
-            bookmark={sectionBookmark}
-            vocabulary={vocabulary.entries}
-            focusVocabularyId={focusVocabularyId}
-          />
+          {pageTranslation.status === 'ready' &&
+          pageTranslation.shownMode !== 'off' &&
+          pageTranslation.paragraphs.length > 0 ? (
+            <PageTranslationView
+              mode={pageTranslation.shownMode}
+              paragraphs={pageTranslation.paragraphs}
+              fontSize={preferences.fontSize}
+              lineHeight={preferences.lineHeight}
+              kindle={theme.id === 'kindle'}
+            />
+          ) : (
+            <ReaderBody
+              ref={bodyRef}
+              html={section.html}
+              fontSize={preferences.fontSize}
+              lineHeight={preferences.lineHeight}
+              kindle={theme.id === 'kindle'}
+              bookmark={sectionBookmark}
+              vocabulary={vocabulary.entries}
+              focusVocabularyId={focusVocabularyId}
+            />
+          )}
+          {pageTranslation.status === 'loading' && (
+            <Typography sx={{ px: 2.5, pb: 2, color: theme.muted }}>Traduzindo esta página…</Typography>
+          )}
+          {pageTranslation.status === 'error' && pageTranslation.error && (
+            <Typography sx={{ px: 2.5, pb: 2 }} color="error">
+              {pageTranslation.error}
+            </Typography>
+          )}
           <TtsHighlightOverlay
             bodyRef={bodyRef}
             scrollerRef={scrollerRef}
+            autoScroll={ttsAutoScroll && preferences.ttsFollowMode !== 'off'}
             active={Boolean(ttsDomSpans) && speech.status !== 'idle'}
             chunkStart={ttsDomSpans?.chunk?.start ?? 0}
             chunkLength={ttsDomSpans?.chunk?.length ?? 0}
@@ -545,11 +699,24 @@ export function ReaderPage() {
             }
           />
         </Box>
+        <ReadingBrightnessOverlay strength={preferences.readingBrightness} />
+        <PageRibbonBookmark
+          scrollerHeight={scrollMetrics.height}
+          scrollTop={scrollMetrics.top}
+          sectionIndex={section.index}
+          marker={book.pageRibbon}
+          expanded={ribbonExpanded}
+          accent={theme.accent}
+          onToggle={togglePageRibbon}
+        />
         <ReadingRuler
           scrollerRef={scrollerRef}
           mode={preferences.readingRuler}
           handle={preferences.readingRulerHandle}
           accent={theme.accent}
+          top={rulerTop}
+          onTopChange={(value) => setRulerTop(clampRulerTop(value))}
+          onBandChange={setRulerBand}
         />
       </Box>
       {speech.error && (

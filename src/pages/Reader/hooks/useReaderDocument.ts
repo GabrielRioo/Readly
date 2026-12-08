@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { saveReadingBookmark, saveReadingLocation } from '../../../services/bookStorage.ts'
+import { savePageRibbon, saveReadingBookmark, saveReadingLocation } from '../../../services/bookStorage.ts'
 import { closeReaderBook, isReaderCancelled, loadReaderSection, openReaderBook } from '../../../services/readerService.ts'
-import type { OpenedReader, ReadingBookmark, ReaderSection } from '../../../types/book.ts'
+import type { OpenedReader, PageRibbonMarker, ReadingBookmark, ReaderSection } from '../../../types/book.ts'
 import { errorMessage, readingProgress } from '../../../utils/text.ts'
 
 export function useReaderDocument(bookId: string | undefined) {
@@ -97,5 +97,34 @@ export function useReaderDocument(bookId: string | undefined) {
     await saveReadingBookmark(book.id, bookmark)
   }
 
-  return { status, sectionStatus, error, book, section, ratioRef, goTo, persistRatio, setBookmark }
+  async function setPageRibbonMarker(ratio: number) {
+    if (!book || !section) return
+    const pageRibbon: PageRibbonMarker = {
+      sectionIndex: section.index,
+      scrollRatio: Math.min(1, Math.max(0, ratio)),
+      updatedAt: Date.now(),
+    }
+    setBook((current) => (current ? { ...current, pageRibbon } : current))
+    await savePageRibbon(book.id, pageRibbon)
+  }
+
+  async function clearPageRibbonMarker() {
+    if (!book) return
+    setBook((current) => (current ? { ...current, pageRibbon: null } : current))
+    await savePageRibbon(book.id, null)
+  }
+
+  return {
+    status,
+    sectionStatus,
+    error,
+    book,
+    section,
+    ratioRef,
+    goTo,
+    persistRatio,
+    setBookmark,
+    setPageRibbonMarker,
+    clearPageRibbonMarker,
+  }
 }

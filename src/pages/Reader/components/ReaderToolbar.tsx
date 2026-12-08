@@ -4,6 +4,7 @@ import PauseIcon from '@mui/icons-material/Pause'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import StraightenIcon from '@mui/icons-material/Straighten'
 import { Box, IconButton, Typography } from '@mui/material'
+import type { ReactNode } from 'react'
 import type { ReaderTheme } from '../../../theme/readerThemes.ts'
 import type { ReadingRulerMode } from '../../../types/preferences.ts'
 
@@ -16,6 +17,7 @@ export function ReaderToolbar({
   onToggleSpeech,
   onTheme,
   onCycleRuler,
+  optionsMenu,
 }: {
   title: string
   theme: ReaderTheme
@@ -25,6 +27,7 @@ export function ReaderToolbar({
   onToggleSpeech: () => void
   onTheme: () => void
   onCycleRuler: () => void
+  optionsMenu?: ReactNode
 }) {
   const rulerLabel =
     rulerMode === 'off'
@@ -65,6 +68,7 @@ export function ReaderToolbar({
       <IconButton aria-label={`Tema ${theme.label}. Trocar tema de leitura.`} onClick={onTheme} sx={{ color: theme.text }}>
         <ContrastIcon />
       </IconButton>
+      {optionsMenu}
     </Box>
   )
 }

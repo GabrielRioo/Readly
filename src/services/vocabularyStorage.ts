@@ -38,6 +38,32 @@ export async function findVocabularyEntry(
   return rows.find((entry) => entry.source.toLowerCase() === key)
 }
 
+export async function findVocabularyEntryAtLocation(
+  bookId: string,
+  location: VocabularyLocation,
+  source?: string,
+): Promise<VocabularyRecord | undefined> {
+  const rows = await listVocabularyForSection(bookId, location.sectionIndex)
+  const normalized = source?.replace(/\s+/g, ' ').trim().toLowerCase()
+  return rows.find((entry) => {
+    if (entry.startOffset !== location.startOffset || entry.length !== location.length) return false
+    if (!normalized) return true
+    return entry.source.replace(/\s+/g, ' ').trim().toLowerCase() === normalized
+  })
+}
+
+export async function findVocabularyEntryForSelection(
+  bookId: string,
+  source: string,
+  location?: VocabularyLocation,
+): Promise<VocabularyRecord | undefined> {
+  if (location) {
+    const atSpot = await findVocabularyEntryAtLocation(bookId, location)
+    if (atSpot && atSpot.source.toLowerCase() === source.trim().toLowerCase()) return atSpot
+  }
+  return findVocabularyEntry(bookId, source)
+}
+
 export async function saveVocabularyEntry(input: {
   source: string
   translation: string
@@ -51,7 +77,9 @@ export async function saveVocabularyEntry(input: {
   const translation = input.translation.trim()
   if (!source || !translation) throw new Error('Nada para salvar.')
 
-  const existing = await findVocabularyEntry(input.bookId, source)
+  const existing = input.location
+    ? await findVocabularyEntryAtLocation(input.bookId, input.location, source)
+    : undefined
   const location = input.location
   const context = normalizeOptionalText(input.context)
   const contextTranslation = normalizeOptionalText(input.contextTranslation)
@@ -131,6 +159,19 @@ export async function listDueFlashcards(now = Date.now()): Promise<VocabularyRec
 
 export async function deleteVocabularyEntry(id: string): Promise<void> {
   await db.vocabulary.delete(id)
+}
+
+export async function updateVocabularyTranslation(
+  id: string,
+  translation: string,
+): Promise<VocabularyRecord | undefined> {
+  const entry = await db.vocabulary.get(id)
+  if (!entry) return undefined
+  const next = translation.trim()
+  if (!next || next === entry.translation) return undefined
+  const updated: VocabularyRecord = { ...entry, translation: next }
+  await db.vocabulary.put(updated)
+  return updated
 }
 
 function normalizeOptionalText(value: string | undefined): string | undefined {

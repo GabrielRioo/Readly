@@ -17,10 +17,12 @@ import {
 } from '../../services/ttsService.ts'
 import { readerThemeIds, readerThemes, type ReaderThemeId } from '../../theme/readerThemes.ts'
 import {
+  pageTranslationModes,
   readingRulerHandles,
   readingRulerModes,
   ttsFollowModes,
   translationPlacements,
+  type PageTranslationMode,
   type ReadingRulerHandle,
   type ReadingRulerMode,
   type TranslationPlacement,
@@ -44,6 +46,12 @@ const rulerHandleLabels: Record<ReadingRulerHandle, string> = {
   left: 'Botão à esquerda',
   right: 'Botão à direita',
   none: 'Sem botão (arraste a própria régua)',
+}
+
+const pageTranslationLabels: Record<PageTranslationMode, string> = {
+  off: 'Desligada',
+  replace: 'Só português (substitui o texto)',
+  inline: 'Inglês com português abaixo',
 }
 
 const ttsFollowLabels: Record<TtsFollowMode, string> = {
@@ -147,6 +155,47 @@ export function SettingsPage() {
               value={placement}
               control={<Radio />}
               label={placementLabels[placement]}
+            />
+          ))}
+        </RadioGroup>
+      </Box>
+
+      <Box>
+        <Typography variant="h2">Brilho na leitura</Typography>
+        <Typography color="text.secondary" sx={{ mt: 1, mb: 1 }}>
+          Direita aumenta o brilho e esquerda escurece a tela. O mesmo controle fica no menu ⋮ do leitor.
+        </Typography>
+        <Typography id="brightness-label">
+          Brilho: {100 - preferences.readingBrightness}%
+        </Typography>
+        <Slider
+          aria-labelledby="brightness-label"
+          min={0}
+          max={100}
+          value={100 - preferences.readingBrightness}
+          onChange={(_, value) => update({ readingBrightness: 100 - numberValue(value) })}
+        />
+      </Box>
+
+      <Box>
+        <Typography variant="h2" sx={{ mb: 1 }}>
+          Tradução da página
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 1 }}>
+          Padrão ao traduzir o trecho inteiro no leitor.
+        </Typography>
+        <RadioGroup
+          value={preferences.pageTranslationMode}
+          onChange={(event) =>
+            update({ pageTranslationMode: event.target.value as PageTranslationMode })
+          }
+        >
+          {pageTranslationModes.map((mode) => (
+            <FormControlLabel
+              key={mode}
+              value={mode}
+              control={<Radio />}
+              label={pageTranslationLabels[mode]}
             />
           ))}
         </RadioGroup>

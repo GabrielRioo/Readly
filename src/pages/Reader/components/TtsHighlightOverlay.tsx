@@ -19,10 +19,12 @@ export function TtsHighlightOverlay({
   spokenLength,
   chunkColor,
   spokenColor,
+  autoScroll = true,
 }: {
   bodyRef: RefObject<HTMLElement | null>
   scrollerRef: RefObject<HTMLElement | null>
   active: boolean
+  autoScroll?: boolean
   /** Soft band for the phrase currently being narrated. */
   chunkStart: number
   chunkLength: number
@@ -68,12 +70,13 @@ export function TtsHighlightOverlay({
       setSpokenBoxes(nextSpoken)
 
       const focus = nextSpoken[nextSpoken.length - 1] ?? nextChunk[0]
-      if (focus) {
+      if (focus && autoScroll) {
         const markCenter = focus.top + focus.height / 2
         const viewCenter = scrollerRect.top + scroller.clientHeight * 0.42
         const delta = markCenter - viewCenter
         if (Math.abs(delta) > scroller.clientHeight * 0.22) {
-          scroller.scrollTop += delta
+          const target = Math.max(0, scroller.scrollTop + delta)
+          scroller.scrollTo({ top: target, behavior: 'smooth' })
         }
       }
     }
@@ -85,7 +88,7 @@ export function TtsHighlightOverlay({
       scroller.removeEventListener('scroll', update)
       window.removeEventListener('resize', update)
     }
-  }, [active, bodyRef, chunkLength, chunkStart, scrollerRef, spokenLength, spokenStart])
+  }, [active, autoScroll, bodyRef, chunkLength, chunkStart, scrollerRef, spokenLength, spokenStart])
 
   if (!active || (chunkBoxes.length === 0 && spokenBoxes.length === 0)) return null
 

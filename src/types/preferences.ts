@@ -2,6 +2,9 @@ import type { ReaderThemeId } from '../theme/readerThemes.ts'
 
 export type TranslationPlacement = 'popup' | 'top' | 'bottom'
 
+/** Whole-page translation while reading. */
+export type PageTranslationMode = 'off' | 'replace' | 'inline'
+
 /** Reading guide: off, draggable bar, or focus band that dims the rest. */
 export type ReadingRulerMode = 'off' | 'bar' | 'focus'
 
@@ -20,7 +23,12 @@ export interface PreferencesRecord {
   readingRulerHandle: ReadingRulerHandle
   /** How narration paints the text while reading aloud. */
   ttsFollowMode: TtsFollowMode
+  /** 0 = no overlay; 100 = strongest dimming (like lowering screen brightness). */
+  readingBrightness: number
+  pageTranslationMode: PageTranslationMode
 }
+
+export const pageTranslationModes: PageTranslationMode[] = ['off', 'replace', 'inline']
 
 /** off = none, full = progressive karaoke, line = only the current visual line. */
 export type TtsFollowMode = 'off' | 'full' | 'line'
@@ -47,4 +55,8 @@ export function isReadingRulerHandle(value: unknown): value is ReadingRulerHandl
 
 export function isTtsFollowMode(value: unknown): value is TtsFollowMode {
   return value === 'off' || value === 'full' || value === 'line'
+}
+
+export function isPageTranslationMode(value: unknown): value is PageTranslationMode {
+  return value === 'off' || value === 'replace' || value === 'inline'
 }
