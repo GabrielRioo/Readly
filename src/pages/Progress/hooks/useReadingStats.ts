@@ -5,12 +5,16 @@ import { listVocabulary } from '../../../services/vocabularyStorage.ts'
 import type { ReadingDayRecord } from '../../../types/readingActivity.ts'
 import { dayKey, monthKey } from '../../../types/readingActivity.ts'
 import { readingRhythm } from '../../../utils/readingRhythm.ts'
+import { isBookFinished } from '../../../utils/text.ts'
+import type { BookSummary } from '../../../types/book.ts'
 
 export function useReadingStats(goalMinutes: number) {
   const [days, setDays] = useState<ReadingDayRecord[]>([])
   const [coveredDays, setCoveredDays] = useState<string[]>([])
   const [savedWords, setSavedWords] = useState(0)
   const [booksInLibrary, setBooksInLibrary] = useState(0)
+  const [finishedBooks, setFinishedBooks] = useState(0)
+  const [readingBooks, setReadingBooks] = useState(0)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
 
   useEffect(() => {
@@ -20,8 +24,11 @@ export function useReadingStats(goalMinutes: number) {
         if (!active) return
         setDays(rows)
         setCoveredDays(covered)
+        const shelf = countShelf(books)
         setSavedWords(words.length)
         setBooksInLibrary(books.length)
+        setFinishedBooks(shelf.finished)
+        setReadingBooks(shelf.reading)
         setStatus('ready')
       })
       .catch(() => {
@@ -35,7 +42,7 @@ export function useReadingStats(goalMinutes: number) {
 
   const stats = useMemo(() => buildStats(days, coveredDays, goalMinutes), [coveredDays, days, goalMinutes])
 
-  return { status, savedWords, booksInLibrary, ...stats }
+  return { status, savedWords, booksInLibrary, finishedBooks, readingBooks, ...stats }
 }
 
 function buildStats(days: ReadingDayRecord[], coveredDays: string[], goalMinutes: number) {
@@ -80,7 +87,6 @@ function buildStats(days: ReadingDayRecord[], coveredDays: string[], goalMinutes
     totalMs,
     readDayCount: readDays.length,
     goalDays: readDays.filter((day) => day.totalMs >= goalMs).length,
-    booksRead: books.size,
     averageMs: readDays.length > 0 ? totalMs / readDays.length : 0,
     longest,
     rhythmDays: rhythm.days,
@@ -107,6 +113,16 @@ function buildWeekBars(byDay: Map<string, ReadingDayRecord>, today: Date): WeekB
     const id = dayKey(date)
     return { id, label, ms: byDay.get(id)?.totalMs ?? 0, isToday: id === todayId }
   })
+}
+
+function countShelf(books: BookSummary[]): { finished: number; reading: number } {
+  let finished = 0
+  let reading = 0
+  for (const book of books) {
+    if (isBookFinished(book.progress)) finished += 1
+    else if (book.progress > 0) reading += 1
+  }
+  return { finished, reading }
 }
 
 function startOfWeek(today: Date): Date {

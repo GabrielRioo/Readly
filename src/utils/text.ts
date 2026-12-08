@@ -21,6 +21,11 @@ export function formatPercent(progress: number): string {
   return `${Math.round(clamp(progress, 0, 1) * 100)}%`
 }
 
+/** Matches the percent shown in the library, so 99.5% still counts as finished. */
+export function isBookFinished(progress: number): boolean {
+  return Math.round(clamp(progress, 0, 1) * 100) >= 100
+}
+
 export function readingProgress(sectionCount: number, sectionIndex: number, scrollRatio: number): number {
   if (sectionCount <= 0) return 0
   const ratio = clamp(scrollRatio, 0, 1)

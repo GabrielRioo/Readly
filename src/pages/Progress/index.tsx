@@ -109,8 +109,16 @@ export function ProgressPage() {
                 value={stats.readDayCount > 0 ? formatReadingDuration(stats.averageMs) : '—'}
                 label="média por dia"
               />
-              <Tile value={String(stats.goalDays)} label={stats.goalDays === 1 ? 'dia na meta' : 'dias na meta'} />
-              <Tile value={String(stats.booksRead)} label={stats.booksRead === 1 ? 'livro lido' : 'livros lidos'} />
+              <Tile
+                value={String(stats.finishedBooks)}
+                label={stats.finishedBooks === 1 ? 'livro lido' : 'livros lidos'}
+              />
+              <Tile value={String(stats.readingBooks)} label="lendo" />
+              <Tile
+                wide
+                value={String(stats.goalDays)}
+                label={stats.goalDays === 1 ? 'dia na meta' : 'dias na meta'}
+              />
             </Box>
             {stats.longest && (
               <Box sx={{ mt: 1, px: 1.25, py: 1.05, borderRadius: '12px', bgcolor: 'action.hover' }}>
@@ -203,9 +211,18 @@ function Lead({ value }: { value: string }) {
   )
 }
 
-function Tile({ value, label }: { value: string; label: string }) {
+function Tile({ value, label, wide = false }: { value: string; label: string; wide?: boolean }) {
   return (
-    <Box sx={{ px: 1.25, py: 1.05, borderRadius: '12px', bgcolor: 'action.hover', minWidth: 0 }}>
+    <Box
+      sx={{
+        px: 1.25,
+        py: 1.05,
+        borderRadius: '12px',
+        bgcolor: 'action.hover',
+        minWidth: 0,
+        gridColumn: wide ? '1 / -1' : undefined,
+      }}
+    >
       <Typography sx={{ fontWeight: 750, fontSize: '1.2rem', lineHeight: 1.2 }}>{value}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.2 }}>
         {label}
