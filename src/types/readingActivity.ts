@@ -1,5 +1,3 @@
-export const READING_DAY_GOAL_MS = 10 * 60 * 1000
-
 export interface ReadingDayBook {
   bookId: string
   title: string
@@ -35,12 +33,22 @@ export function formatReadingDuration(ms: number): string {
   return `${seconds} s`
 }
 
+/** Shade steps tuned to a healthy reading day: a few minutes, half an hour, about an hour, then long sessions. */
+export const readingShadeLabels = [
+  'Sem leitura',
+  'Até 10 min',
+  '10 a 30 min',
+  '30 a 60 min',
+  '1 h a 2 h',
+  'Mais de 2 h',
+] as const
+
 export function readingLevel(ms: number): 0 | 1 | 2 | 3 | 4 | 5 {
   const minutes = ms / 60000
   if (minutes <= 0) return 0
   if (minutes < 10) return 1
-  if (minutes < 25) return 2
-  if (minutes < 45) return 3
-  if (minutes < 90) return 4
+  if (minutes < 30) return 2
+  if (minutes < 60) return 3
+  if (minutes < 120) return 4
   return 5
 }

@@ -1,12 +1,12 @@
-import { Box, Popover, Typography, useTheme } from '@mui/material'
+import { Box, Popover, Tooltip, Typography, useTheme } from '@mui/material'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReadingDayRecord } from '../../../types/readingActivity.ts'
 import {
-  READING_DAY_GOAL_MS,
   dayKey,
   formatReadingDuration,
   parseDayKey,
   readingLevel,
+  readingShadeLabels,
 } from '../../../types/readingActivity.ts'
 
 const CELL = 11
@@ -21,7 +21,7 @@ export function ReadingActivity({ days, ink = false }: { days: ReadingDayRecord[
   const today = startOfDay(new Date())
   const todayStamp = today.getTime()
   const weeks = useMemo(() => buildWeeks(new Date(todayStamp)), [todayStamp])
-  const counted = days.filter((day) => day.totalMs >= READING_DAY_GOAL_MS).length
+  const counted = days.filter((day) => day.totalMs > 0).length
   const streak = currentStreak(byDay, today)
   const best = bestStreak(days)
   const todayRecord = byDay.get(dayKey(today))
@@ -41,7 +41,7 @@ export function ReadingActivity({ days, ink = false }: { days: ReadingDayRecord[
       sx={{
         mt: 3.5,
         p: { xs: 1.5, sm: 2 },
-        borderRadius: 3,
+        borderRadius: '8px',
         bgcolor: 'background.paper',
         border: '1px solid',
         borderColor: 'divider',
@@ -54,12 +54,12 @@ export function ReadingActivity({ days, ink = false }: { days: ReadingDayRecord[
         </Typography>
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        {counted} {counted === 1 ? 'dia' : 'dias'} com pelo menos 10 min
+        {counted} {counted === 1 ? 'dia de leitura' : 'dias de leitura'}
         {streak > 0 ? ` · sequência de ${streak}` : ''}
         {best > streak ? ` · recorde ${best}` : ''}
       </Typography>
 
-      <TodayGoal ms={todayMs} />
+      <TodayReading ms={todayMs} ink={ink} dark={dark} />
 
       <Box ref={scrollerRef} sx={{ overflowX: 'auto', pb: 0.5 }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: '28px 1fr', gap: 0.75, minWidth: weeks.length * (CELL + GAP) + 28 }}>
@@ -75,28 +75,30 @@ export function ReadingActivity({ days, ink = false }: { days: ReadingDayRecord[
                     const record = byDay.get(key)
                     const ms = record?.totalMs ?? 0
                     const level = future ? 0 : readingLevel(ms)
+                    const label = future ? '' : describeDay(date, ms, level)
                     return (
-                      <Box
-                        key={key}
-                        component="button"
-                        type="button"
-                        disabled={future}
-                        aria-label={future ? undefined : describeDay(date, ms)}
-                        onClick={(event) => {
-                          setAnchor(event.currentTarget)
-                          setSelectedKey(key)
-                        }}
-                        sx={{
-                          width: CELL,
-                          height: CELL,
-                          p: 0,
-                          border: 0,
-                          borderRadius: '2px',
-                          bgcolor: cellColor(level, ink, dark),
-                          cursor: future ? 'default' : 'pointer',
-                          opacity: future ? 0.35 : 1,
-                        }}
-                      />
+                      <Tooltip key={key} title={label} enterDelay={300} enterTouchDelay={500} disableInteractive>
+                        <Box
+                          component="button"
+                          type="button"
+                          disabled={future}
+                          aria-label={label || undefined}
+                          onClick={(event) => {
+                            setAnchor(event.currentTarget)
+                            setSelectedKey(key)
+                          }}
+                          sx={{
+                            width: CELL,
+                            height: CELL,
+                            p: 0,
+                            border: 0,
+                            borderRadius: '2px',
+                            bgcolor: cellColor(level, ink, dark),
+                            cursor: future ? 'default' : 'pointer',
+                            opacity: future ? 0.35 : 1,
+                          }}
+                        />
+                      </Tooltip>
                     )
                   })}
                 </Box>
@@ -111,7 +113,22 @@ export function ReadingActivity({ days, ink = false }: { days: ReadingDayRecord[
           Menos
         </Typography>
         {([0, 1, 2, 3, 4, 5] as const).map((level) => (
-          <Box key={level} sx={{ width: CELL, height: CELL, borderRadius: '2px', bgcolor: cellColor(level, ink, dark) }} />
+          <Tooltip key={level} title={readingShadeLabels[level]} enterTouchDelay={0} disableInteractive>
+            <Box
+              component="button"
+              type="button"
+              aria-label={readingShadeLabels[level]}
+              sx={{
+                width: CELL,
+                height: CELL,
+                p: 0,
+                border: 0,
+                borderRadius: '2px',
+                bgcolor: cellColor(level, ink, dark),
+                cursor: 'help',
+              }}
+            />
+          </Tooltip>
         ))}
         <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12, ml: 0.5 }}>
           Mais
@@ -136,11 +153,6 @@ export function ReadingActivity({ days, ink = false }: { days: ReadingDayRecord[
               ? formatReadingDuration(selected.totalMs)
               : 'Nenhuma leitura neste dia.'}
           </Typography>
-          {selected && selected.totalMs > 0 && selected.totalMs < READING_DAY_GOAL_MS && (
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-              Ainda não conta como dia lido. Faltam {formatReadingDuration(READING_DAY_GOAL_MS - selected.totalMs)}.
-            </Typography>
-          )}
           {selected && selected.books.length > 0 && (
             <Box component="ul" sx={{ m: 0, pl: 2 }}>
               {selected.books.map((book) => (
@@ -156,17 +168,23 @@ export function ReadingActivity({ days, ink = false }: { days: ReadingDayRecord[
   )
 }
 
-function TodayGoal({ ms }: { ms: number }) {
-  const ratio = Math.min(1, ms / READING_DAY_GOAL_MS)
-  const done = ms >= READING_DAY_GOAL_MS
+function TodayReading({ ms, ink, dark }: { ms: number; ink: boolean; dark: boolean }) {
+  const ratio = Math.min(1, ms / (2 * 60 * 60 * 1000))
+  const level = readingLevel(ms)
   return (
     <Box sx={{ mb: 1.75 }}>
       <Typography variant="body2" sx={{ mb: 0.5 }}>
-        Hoje: {formatReadingDuration(ms)}
-        {done ? ' · dia marcado' : ` · meta ${formatReadingDuration(READING_DAY_GOAL_MS)}`}
+        Hoje: {ms < 1000 ? '0 min' : formatReadingDuration(ms)}
       </Typography>
-      <Box sx={{ height: 6, borderRadius: 999, bgcolor: 'action.hover', overflow: 'hidden' }}>
-        <Box sx={{ width: `${ratio * 100}%`, height: '100%', bgcolor: done ? '#1f4d3a' : '#8aab98' }} />
+      <Box sx={{ height: 6, borderRadius: '3px', bgcolor: 'action.hover', overflow: 'hidden' }}>
+        <Box
+          sx={{
+            width: `${Math.max(ms > 0 ? 4 : 0, ratio * 100)}%`,
+            height: '100%',
+            bgcolor: cellColor(level === 0 ? 1 : level, ink, dark),
+            opacity: ms > 0 ? 1 : 0,
+          }}
+        />
       </Box>
     </Box>
   )
@@ -224,10 +242,10 @@ function cellColor(level: number, ink: boolean, dark: boolean): string {
   return scale[level] ?? scale[0]!
 }
 
-function describeDay(date: Date, ms: number): string {
+function describeDay(date: Date, ms: number, level: number): string {
   const label = date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })
-  if (ms <= 0) return `${label}, sem leitura`
-  return `${label}, ${formatReadingDuration(ms)}`
+  if (ms <= 0) return `${label} · sem leitura`
+  return `${label} · ${formatReadingDuration(ms)} · ${readingShadeLabels[level]}`
 }
 
 function buildWeeks(today: Date): Date[][] {
@@ -256,11 +274,11 @@ function startOfDay(date: Date): Date {
 
 function currentStreak(byDay: Map<string, ReadingDayRecord>, today: Date): number {
   const cursor = startOfDay(today)
-  if ((byDay.get(dayKey(cursor))?.totalMs ?? 0) < READING_DAY_GOAL_MS) {
+  if ((byDay.get(dayKey(cursor))?.totalMs ?? 0) <= 0) {
     cursor.setDate(cursor.getDate() - 1)
   }
   let streak = 0
-  while ((byDay.get(dayKey(cursor))?.totalMs ?? 0) >= READING_DAY_GOAL_MS) {
+  while ((byDay.get(dayKey(cursor))?.totalMs ?? 0) > 0) {
     streak += 1
     cursor.setDate(cursor.getDate() - 1)
   }
@@ -268,7 +286,7 @@ function currentStreak(byDay: Map<string, ReadingDayRecord>, today: Date): numbe
 }
 
 function bestStreak(days: ReadingDayRecord[]): number {
-  const keys = new Set(days.filter((day) => day.totalMs >= READING_DAY_GOAL_MS).map((day) => day.id))
+  const keys = new Set(days.filter((day) => day.totalMs > 0).map((day) => day.id))
   if (keys.size === 0) return 0
   const sorted = [...keys].sort()
   let best = 1
