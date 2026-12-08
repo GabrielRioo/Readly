@@ -25,9 +25,19 @@ export function AppShell() {
   return (
     <Box
       className="app-shell"
-      sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '100%', overflowX: 'hidden' }}
+      sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '100%' }}
     >
-      <Box component="main" sx={{ flex: 1, width: '100%', maxWidth: 920, mx: 'auto', minWidth: 0 }}>
+      <Box
+        component="main"
+        sx={{
+          flex: 1,
+          width: '100%',
+          maxWidth: 920,
+          mx: 'auto',
+          minWidth: 0,
+          pb: 'calc(72px + env(safe-area-inset-bottom))',
+        }}
+      >
         <Outlet />
       </Box>
       <BottomNavigation
@@ -35,8 +45,11 @@ export function AppShell() {
         onChange={(_, value: string) => navigate(value)}
         showLabels
         sx={{
-          position: 'sticky',
+          position: 'fixed',
+          left: 0,
+          right: 0,
           bottom: 0,
+          zIndex: 20,
           width: '100%',
           maxWidth: '100%',
           overflow: 'hidden',
