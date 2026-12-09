@@ -11,8 +11,6 @@ const SINGLE_WORD = /^[A-Za-z\u00C0-\u024F]+(?:['’-][A-Za-z\u00C0-\u024F]+)*$/
 const MARK_OPEN = '⟦'
 const MARK_CLOSE = '⟧'
 const MARK_IN_RESULT = /⟦\s*([\s\S]*?)\s*⟧|\[\s*([\s\S]*?)\s*\]|«\s*([\s\S]*?)\s*»/g
-const ANY_MARK = /⟦|⟧|\[|\]|«|»/g
-
 export interface TranslationResult {
   /** Word/phrase meaning in context, or full selection translation. */
   translation: string
@@ -25,6 +23,15 @@ export interface TranslationResult {
 export interface TranslateOptions {
   /** Surrounding sentence used to disambiguate a short word/phrase. */
   context?: string
+  /** Following sentence. Narrative context avoids literal calques such as sign in → login. */
+  after?: string
+  /** Skip the local cache and do not write the result back. Used by a manual recheck. */
+  fresh?: boolean
+}
+
+export interface RecheckResult {
+  /** Other readings for this text in context, excluding the one the reader already has. */
+  options: string[]
 }
 
 export async function translateToPortuguese(
@@ -38,29 +45,75 @@ export async function translateToPortuguese(
   }
 
   const context = normalizeContext(options?.context, text)
-  const key = cacheKey(text, context)
-  const cached = await db.translations.get(key)
-  if (cached) {
-    return {
-      translation: cached.translation,
-      meanings: cached.meanings ?? [],
-      sentenceTranslation: cached.sentenceTranslation,
+  const after = normalizeNeighbor(options?.after, text)
+  const key = cacheKey(text, context, after)
+  if (!options?.fresh) {
+    const cached = await db.translations.get(key)
+    if (cached) {
+      return {
+        translation: cached.translation,
+        meanings: cached.meanings ?? [],
+        sentenceTranslation: cached.sentenceTranslation,
+      }
     }
   }
 
   const result =
     context && shouldUseSentenceContext(text)
-      ? await requestContextualTranslation(text, context)
-      : await requestPlainTranslation(text)
+      ? await requestContextualTranslation(text, context, after)
+      : await requestPlainTranslation(text, after)
 
+  if (!options?.fresh) {
+    await db.translations.put({
+      key,
+      translation: result.translation,
+      meanings: result.meanings,
+      sentenceTranslation: result.sentenceTranslation,
+      createdAt: Date.now(),
+    })
+  }
+  return result
+}
+
+/** Asks for another reading of the same text. Empty options means the current one still fits. */
+export async function recheckTranslation(input: {
+  text: string
+  current: string
+  context?: string
+  after?: string
+}): Promise<RecheckResult> {
+  const current = input.current.replace(/\s+/g, ' ').trim()
+  const result = await translateToPortuguese(input.text, {
+    context: input.context,
+    after: input.after,
+    fresh: true,
+  })
+  const options: string[] = []
+  pushDistinct(options, result.translation, current)
+  for (const meaning of result.meanings) pushDistinct(options, meaning, current)
+  return { options: options.slice(0, 3) }
+}
+
+/** Stores a translation the reader chose, so the next lookup keeps it. */
+export async function rememberTranslation(
+  source: string,
+  translation: string,
+  options?: TranslateOptions,
+): Promise<void> {
+  const text = source.replace(/\s+/g, ' ').trim()
+  const chosen = translation.replace(/\s+/g, ' ').trim()
+  if (!text || !chosen) return
+  const context = normalizeContext(options?.context, text)
+  const after = normalizeNeighbor(options?.after, text)
+  const key = cacheKey(text, context, after)
+  const existing = await db.translations.get(key)
   await db.translations.put({
     key,
-    translation: result.translation,
-    meanings: result.meanings,
-    sentenceTranslation: result.sentenceTranslation,
+    translation: chosen,
+    meanings: (existing?.meanings ?? []).filter((meaning) => !sameMeaning(meaning, chosen)),
+    sentenceTranslation: existing?.sentenceTranslation,
     createdAt: Date.now(),
   })
-  return result
 }
 
 export function isSingleWord(text: string): boolean {
@@ -134,49 +187,124 @@ function splitTranslationChunks(text: string, limit: number): string[] {
 async function requestContextualTranslation(
   phrase: string,
   sentence: string,
+  after?: string,
 ): Promise<TranslationResult> {
-  const marked = markPhraseInSentence(phrase, sentence)
-  if (!marked) return requestPlainTranslation(phrase)
+  const reduced = sentenceLeavingPhrase(sentence, phrase)
+  const [sentenceResult, reducedResult, phraseResult] = await Promise.all([
+    after ? translateWithFollower(sentence, after) : translatePassage(sentence),
+    reduced && after ? translateWithFollower(reduced, after) : Promise.resolve(null),
+    fetchGoogle(phrase),
+  ])
 
-  // Google handles literary context much better than MyMemory (e.g. bold → ousado).
-  const contextualRaw = await translateWithGoogle(marked.query)
-  const extracted = extractMarkedTranslation(contextualRaw)
-  const sentenceTranslation = stripMarkers(contextualRaw)
-
-  const alternatives = await fetchAlternativeMeanings(phrase, extracted || '')
-  const primary = extracted || (await translateWithGoogle(phrase))
+  const gloss = reducedResult ? glossFromDifference(sentenceResult.translation, reducedResult.translation) : null
+  const marked = gloss ? null : await markedPhraseTranslation(phrase, sentence)
+  const primary = gloss || marked || phraseResult.translation
+  const pool = [...phraseResult.alternatives]
+  if (!gloss) {
+    pool.push(...(await fetchAlternativeMeanings(phrase, primary)))
+  }
+  const meanings = gloss
+    ? alternativesTouching(pool, gloss, primary)
+    : collectAlternatives(pool, primary)
 
   return {
     translation: primary,
-    meanings: collectAlternatives(alternatives, primary),
-    sentenceTranslation: sentenceTranslation || undefined,
+    meanings,
+    sentenceTranslation: sentenceResult.translation || undefined,
   }
 }
 
-async function requestPlainTranslation(text: string): Promise<TranslationResult> {
-  const translation = await translateWithGoogle(text)
+async function requestPlainTranslation(text: string, after?: string): Promise<TranslationResult> {
+  if (after) {
+    const window = await translateWithFollower(text, after)
+    return {
+      translation: window.translation,
+      meanings: collectAlternatives(window.alternatives, window.translation),
+    }
+  }
+
+  const result = await fetchGoogle(text)
   if (!shouldUseSentenceContext(text)) {
-    return { translation, meanings: [] }
+    return { translation: result.translation, meanings: [] }
   }
 
-  const alternatives = await fetchAlternativeMeanings(text, translation)
+  const alternatives = await fetchAlternativeMeanings(text, result.translation)
   return {
-    translation,
-    meanings: collectAlternatives(alternatives, translation),
+    translation: result.translation,
+    meanings: collectAlternatives([...result.alternatives, ...alternatives], result.translation),
   }
 }
 
-async function translateWithGoogle(text: string): Promise<string> {
+async function translatePassage(text: string): Promise<{ translation: string; alternatives: string[] }> {
+  return fetchGoogle(text)
+}
+
+/** Translates `text` together with the next sentence, then keeps only `text`. */
+async function translateWithFollower(
+  text: string,
+  after: string,
+): Promise<{ translation: string; alternatives: string[] }> {
+  const window = `${text} ${after}`.replace(/\s+/g, ' ').trim()
+  if (window.length > MAX_CHARS) {
+    const plain = await fetchGoogle(text)
+    return { translation: plain.translation, alternatives: [] }
+  }
+
+  const [full, tail] = await Promise.all([fetchGoogle(window), fetchGoogle(after)])
+  const translation =
+    stripSuffixTranslation(full.translation, tail.translation) ??
+    (await markedWindowTranslation(text, after)) ??
+    (await fetchGoogle(text)).translation
+
+  const alternatives: string[] = []
+  for (const candidate of full.alternatives) {
+    const stripped = stripSuffixTranslation(candidate, tail.translation)
+    if (!stripped || sameMeaning(stripped, translation)) continue
+    if (alternatives.some((item) => sameMeaning(item, stripped))) continue
+    alternatives.push(stripped)
+  }
+  return { translation, alternatives }
+}
+
+async function markedWindowTranslation(sentence: string, after: string): Promise<string | null> {
+  const query = `${MARK_OPEN}${sentence}${MARK_CLOSE} ${after}`.replace(/\s+/g, ' ').trim()
+  if (query.length > MAX_CHARS) return null
+  const raw = await fetchGoogle(query)
+  return extractMarkedTranslation(raw.translation)
+}
+
+async function markedPhraseTranslation(phrase: string, sentence: string): Promise<string | null> {
+  const marked = markPhraseInSentence(phrase, sentence)
+  if (!marked) return null
+  const raw = await fetchGoogle(marked.query)
+  return extractMarkedTranslation(raw.translation)
+}
+
+const googleMemo = new Map<string, Promise<{ translation: string; alternatives: string[] }>>()
+
+function fetchGoogle(text: string): Promise<{ translation: string; alternatives: string[] }> {
+  const hit = googleMemo.get(text)
+  if (hit) return hit
+  const pending = requestGoogle(text)
+  googleMemo.set(text, pending)
+  pending.catch(() => {
+    if (googleMemo.get(text) === pending) googleMemo.delete(text)
+  })
+  return pending
+}
+
+async function requestGoogle(text: string): Promise<{ translation: string; alternatives: string[] }> {
   const configured = import.meta.env.VITE_TRANSLATION_API_URL?.trim()
   if (configured) {
-    return translateWithConfiguredEndpoint(configured, text)
+    return { translation: await translateWithConfiguredEndpoint(configured, text), alternatives: [] }
   }
 
   const url = new URL(GOOGLE_ENDPOINT)
   url.searchParams.set('client', 'gtx')
   url.searchParams.set('sl', 'en')
   url.searchParams.set('tl', 'pt-BR')
-  url.searchParams.set('dt', 't')
+  url.searchParams.append('dt', 't')
+  url.searchParams.append('dt', 'at')
   url.searchParams.set('q', text)
 
   let response: Response
@@ -186,20 +314,19 @@ async function translateWithGoogle(text: string): Promise<string> {
       signal: AbortSignal.timeout(8000),
     })
   } catch {
-    // Fall back to MyMemory if Google is blocked.
-    return translateWithMyMemory(text)
+    return { translation: await translateWithMyMemory(text), alternatives: [] }
   }
 
   if (!response.ok) {
-    return translateWithMyMemory(text)
+    return { translation: await translateWithMyMemory(text), alternatives: [] }
   }
 
   const payload: unknown = await response.json()
   const translation = readGoogleTranslation(payload)
   if (!translation) {
-    return translateWithMyMemory(text)
+    return { translation: await translateWithMyMemory(text), alternatives: [] }
   }
-  return translation
+  return { translation, alternatives: readGoogleAlternatives(payload) }
 }
 
 async function translateWithConfiguredEndpoint(endpoint: string, text: string): Promise<string> {
@@ -312,17 +439,6 @@ function extractMarkedTranslation(value: string): string | null {
   return cleaned || null
 }
 
-function stripMarkers(value: string): string {
-  MARK_IN_RESULT.lastIndex = 0
-  return value
-    .replace(MARK_IN_RESULT, (_, a: string | undefined, b: string | undefined, c: string | undefined) =>
-      (a ?? b ?? c ?? '').trim(),
-    )
-    .replace(ANY_MARK, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
 function normalizeContext(context: string | undefined, phrase: string): string | undefined {
   if (!context) return undefined
   const normalized = context.replace(/\s+/g, ' ').trim()
@@ -332,11 +448,136 @@ function normalizeContext(context: string | undefined, phrase: string): string |
   return normalized
 }
 
-function cacheKey(text: string, context?: string): string {
+function normalizeNeighbor(after: string | undefined, text: string): string | undefined {
+  if (!after) return undefined
+  const normalized = after.replace(/\s+/g, ' ').trim()
+  if (!normalized || sameMeaning(normalized, text)) return undefined
+  if (normalized.length > 240) return normalized.slice(0, 240).trim()
+  return normalized
+}
+
+function cacheKey(text: string, context?: string, after?: string): string {
   const base = text.toLowerCase()
-  if (!context) return `gtx2:${base}`
-  // Versioned: strip HTML from MyMemory alternate meanings.
-  return `${base}|ctx4:${context.toLowerCase()}`
+  const tail = after ? `|aft1:${after.toLowerCase()}` : ''
+  if (!context) return `gtx3:${base}${tail}`
+  return `${base}|ctx5:${context.toLowerCase()}${tail}`
+}
+
+function pushDistinct(options: string[], candidate: string, current: string): void {
+  const cleaned = normalizeMeaning(candidate)
+  if (!cleaned || sameMeaning(cleaned, current)) return
+  if (looksLikeEnglishEcho(cleaned, current)) return
+  if (options.some((item) => sameMeaning(item, cleaned))) return
+  options.push(cleaned)
+}
+
+function stripSuffixTranslation(full: string, suffix: string): string | null {
+  const source = full.replace(/\s+/g, ' ').trim()
+  const tail = suffix.replace(/\s+/g, ' ').trim()
+  if (!source || !tail) return null
+  if (!source.toLowerCase().endsWith(tail.toLowerCase())) return null
+  const cut = source
+    .slice(0, source.length - tail.length)
+    .replace(/[\s.!?…,;:]+$/g, '')
+    .trim()
+  return cut.length >= 2 ? cut : null
+}
+
+const LEADING_GLUE = /^(e|ou|de|da|do|das|dos|a|o|as|os|um|uma|que|se|em|no|na|nos|nas)$/i
+
+/** Words that appear once the phrase is removed from the sentence — the sense in this passage. */
+function glossFromDifference(full: string, reduced: string): string | null {
+  const fullWords = full
+    .replace(/[“”".,;:!?…]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+  const reducedStems = contentStems(reduced)
+  const kind = fullWords.map((word) => {
+    const value = stem(word)
+    if (value.length < 4) return 'short' as const
+    return reducedStems.has(value) ? ('shared' as const) : ('new' as const)
+  })
+
+  let best: string[] | null = null
+  let current: string[] = []
+  let hasNew = false
+  const flush = () => {
+    if (hasNew && current.length > 0 && current.length <= 6 && (!best || current.length > best.length)) {
+      best = [...current]
+    }
+    current = []
+    hasNew = false
+  }
+
+  for (let index = 0; index < fullWords.length; index += 1) {
+    if (kind[index] === 'shared') {
+      flush()
+      continue
+    }
+    current.push(fullWords[index] ?? '')
+    if (kind[index] === 'new') hasNew = true
+  }
+  flush()
+  if (!best) return null
+
+  const gloss = trimGlue(best)
+  if (gloss.length === 0 || gloss.length > 6) return null
+  return gloss.join(' ')
+}
+
+function trimGlue(words: string[]): string[] {
+  const copy = [...words]
+  while (copy.length > 0 && LEADING_GLUE.test(copy[0] ?? '')) copy.shift()
+  while (copy.length > 0 && LEADING_GLUE.test(copy[copy.length - 1] ?? '')) copy.pop()
+  return copy
+}
+
+function sentenceLeavingPhrase(sentence: string, phrase: string): string | null {
+  const escaped = escapeRegExp(phrase).replace(/\s+/g, '\\s+')
+  const pattern = new RegExp(`(^|[^A-Za-z\\u00C0-\\u024F])(${escaped})(?=[^A-Za-z\\u00C0-\\u024F]|$)`, 'i')
+  if (!pattern.test(sentence)) return null
+  const removed = sentence
+    .replace(pattern, '$1 ')
+    .replace(/\s+([,.;!?…])/g, '$1')
+    .replace(/\b(and|or|but)\s*([.!?…])/gi, '$2')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!removed || sameMeaning(removed, sentence)) return null
+  if (removed.split(/\s+/).length < 2) return null
+  return removed
+}
+
+function alternativesTouching(candidates: string[], gloss: string, primary: string): string[] {
+  const glossStems = contentStems(gloss)
+  const touching = candidates.filter((candidate) => overlapScore(candidate, glossStems) > 0)
+  return collectAlternatives(touching, primary)
+}
+
+function contentStems(text: string): Set<string> {
+  const stems = new Set<string>()
+  for (const word of text.split(/\s+/)) {
+    const value = stem(word)
+    if (value.length >= 4) stems.add(value)
+  }
+  return stems
+}
+
+function overlapScore(candidate: string, stems: Set<string>): number {
+  let score = 0
+  for (const value of contentStems(candidate)) {
+    if (stems.has(value)) score += 1
+  }
+  return score
+}
+
+function stem(word: string): string {
+  const letters = word
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z]/g, '')
+  if (letters.length <= 4) return letters
+  return letters.slice(0, 5)
 }
 
 function sameMeaning(a: string, b: string): boolean {
@@ -355,6 +596,21 @@ function readGoogleTranslation(payload: unknown): string | null {
     .replace(/\s+/g, ' ')
     .trim()
   return chunks || null
+}
+
+function readGoogleAlternatives(payload: unknown): string[] {
+  if (!Array.isArray(payload) || !Array.isArray(payload[5])) return []
+  const found: string[] = []
+  for (const group of payload[5]) {
+    if (!Array.isArray(group) || !Array.isArray(group[2])) continue
+    for (const alt of group[2]) {
+      if (!Array.isArray(alt) || typeof alt[0] !== 'string') continue
+      const text = alt[0].replace(/\s+/g, ' ').trim()
+      if (!text || found.some((item) => sameMeaning(item, text))) continue
+      found.push(text)
+    }
+  }
+  return found
 }
 
 function readMyMemoryTranslation(payload: unknown): string | null {

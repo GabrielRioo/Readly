@@ -25,6 +25,7 @@ export function TranslationSheet({
   onSave,
   onSpeak,
   onBookmark,
+  onRecheck,
 }: {
   theme: ReaderTheme
   translation: string | null
@@ -40,6 +41,7 @@ export function TranslationSheet({
   onSave: () => void
   onSpeak: () => void
   onBookmark: () => void
+  onRecheck: () => void
 }) {
   const sheetRef = useRef<HTMLDivElement>(null)
   const isWordContext = Boolean(sentenceTranslation)
@@ -50,6 +52,7 @@ export function TranslationSheet({
       const target = event.target
       if (!(target instanceof Node)) return
       if (sheetRef.current?.contains(target)) return
+      if (target instanceof Element && target.closest('.MuiModal-root')) return
       if (
         target instanceof Element &&
         target.closest('.reader-lookup-mark, .reader-bookmark-mark, .reader-vocab-mark')
@@ -210,6 +213,14 @@ export function TranslationSheet({
         </Button>
         <Button variant="contained" disabled={status !== 'ready'} onClick={onSave}>
           {saved ? 'Remover' : 'Salvar'}
+        </Button>
+        <Button
+          variant="outlined"
+          disabled={status !== 'ready' || !translation}
+          onClick={onRecheck}
+          sx={{ color: 'inherit', borderColor: 'currentColor' }}
+        >
+          Não parece certo
         </Button>
       </Box>
     </Box>

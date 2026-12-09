@@ -72,6 +72,7 @@ export async function saveVocabularyEntry(input: {
   location?: VocabularyLocation
   context?: string
   contextTranslation?: string
+  contextAfter?: string
 }): Promise<VocabularyRecord> {
   const source = input.source.replace(/\s+/g, ' ').trim()
   const translation = input.translation.trim()
@@ -83,6 +84,7 @@ export async function saveVocabularyEntry(input: {
   const location = input.location
   const context = normalizeOptionalText(input.context)
   const contextTranslation = normalizeOptionalText(input.contextTranslation)
+  const contextAfter = normalizeOptionalText(input.contextAfter)
   const srs = existing ? undefined : initialSrsState()
 
   if (existing) {
@@ -97,6 +99,7 @@ export async function saveVocabularyEntry(input: {
       length: location?.length ?? existing.length,
       context: context ?? existing.context,
       contextTranslation: contextTranslation ?? existing.contextTranslation,
+      contextAfter: contextAfter ?? existing.contextAfter,
     }
     await db.vocabulary.put(next)
     return next
@@ -114,6 +117,7 @@ export async function saveVocabularyEntry(input: {
     length: location?.length,
     context,
     contextTranslation,
+    contextAfter,
     ...srs,
   }
   await db.vocabulary.add(created)
@@ -160,6 +164,7 @@ export async function updateVocabularyContext(
   id: string,
   context: string | undefined,
   contextTranslation: string | undefined,
+  contextAfter?: string,
 ): Promise<VocabularyRecord | undefined> {
   const entry = await db.vocabulary.get(id)
   if (!entry) return undefined
@@ -167,8 +172,13 @@ export async function updateVocabularyContext(
     ...entry,
     context: normalizeOptionalText(context) ?? entry.context,
     contextTranslation: normalizeOptionalText(contextTranslation) ?? entry.contextTranslation,
+    contextAfter: normalizeOptionalText(contextAfter) ?? entry.contextAfter,
   }
-  if (next.context === entry.context && next.contextTranslation === entry.contextTranslation) {
+  if (
+    next.context === entry.context &&
+    next.contextTranslation === entry.contextTranslation &&
+    next.contextAfter === entry.contextAfter
+  ) {
     return undefined
   }
   await db.vocabulary.put(next)

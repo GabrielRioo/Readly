@@ -18,6 +18,8 @@ export interface VocabularyRecord {
   context?: string
   /** Portuguese rendering of that sentence. */
   contextTranslation?: string
+  /** Sentence that follows the saved context, used when rechecking the translation. */
+  contextAfter?: string
   /** Last time we tried to recover a missing sentence from the book. */
   contextLookupAt?: number
   /** SM-2 ease factor (default 2.5). */

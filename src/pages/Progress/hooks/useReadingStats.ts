@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { listBooks } from '../../../services/bookStorage.ts'
 import { listReadingDays, listReadingProtections } from '../../../services/readingActivityStorage.ts'
+import { isCardDue } from '../../../services/srsService.ts'
 import { listVocabulary } from '../../../services/vocabularyStorage.ts'
+import type { VocabularyRecord } from '../../../types/vocabulary.ts'
 import type { ReadingDayRecord } from '../../../types/readingActivity.ts'
 import { dayKey, monthKey } from '../../../types/readingActivity.ts'
 import { readingRhythm } from '../../../utils/readingRhythm.ts'
@@ -12,6 +14,7 @@ export function useReadingStats(goalMinutes: number) {
   const [days, setDays] = useState<ReadingDayRecord[]>([])
   const [coveredDays, setCoveredDays] = useState<string[]>([])
   const [savedWords, setSavedWords] = useState(0)
+  const [flashcards, setFlashcards] = useState<FlashcardStats>(EMPTY_FLASHCARDS)
   const [booksInLibrary, setBooksInLibrary] = useState(0)
   const [finishedBooks, setFinishedBooks] = useState(0)
   const [readingBooks, setReadingBooks] = useState(0)
@@ -26,6 +29,7 @@ export function useReadingStats(goalMinutes: number) {
         setCoveredDays(covered)
         const shelf = countShelf(books)
         setSavedWords(words.length)
+        setFlashcards(countFlashcards(words))
         setBooksInLibrary(books.length)
         setFinishedBooks(shelf.finished)
         setReadingBooks(shelf.reading)
@@ -42,7 +46,45 @@ export function useReadingStats(goalMinutes: number) {
 
   const stats = useMemo(() => buildStats(days, coveredDays, goalMinutes), [coveredDays, days, goalMinutes])
 
-  return { status, savedWords, booksInLibrary, finishedBooks, readingBooks, ...stats }
+  return { status, savedWords, booksInLibrary, finishedBooks, readingBooks, flashcards, ...stats }
+}
+
+export interface FlashcardStats {
+  deck: number
+  known: number
+  due: number
+  learning: number
+  reviewing: number
+  lapses: number
+  reviewedToday: number
+}
+
+const EMPTY_FLASHCARDS: FlashcardStats = {
+  deck: 0,
+  known: 0,
+  due: 0,
+  learning: 0,
+  reviewing: 0,
+  lapses: 0,
+  reviewedToday: 0,
+}
+
+function countFlashcards(words: VocabularyRecord[], now = Date.now()): FlashcardStats {
+  const today = dayKey(new Date(now))
+  const stats = { ...EMPTY_FLASHCARDS }
+  for (const word of words) {
+    if (word.knownAt) {
+      stats.known += 1
+      continue
+    }
+    stats.deck += 1
+    if ((word.repetitions ?? 0) === 0) stats.learning += 1
+    else stats.reviewing += 1
+    if (isCardDue(word, now)) stats.due += 1
+    stats.lapses += word.lapses ?? 0
+    if (word.lastReviewedAt && dayKey(new Date(word.lastReviewedAt)) === today) stats.reviewedToday += 1
+  }
+  return stats
 }
 
 function buildStats(days: ReadingDayRecord[], coveredDays: string[], goalMinutes: number) {

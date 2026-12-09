@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { usePreferences } from '../../hooks/usePreferences.ts'
 import { useSpeech } from '../../hooks/useSpeech.ts'
-import { shouldUseSentenceContext } from '../../services/translationService.ts'
+import { recheckTranslation, rememberTranslation, shouldUseSentenceContext } from '../../services/translationService.ts'
+import { TranslationRecheckDialog } from '../../components/TranslationRecheckDialog.tsx'
 import {
   deleteVocabularyEntry,
   findVocabularyEntry,
@@ -11,6 +12,7 @@ import {
   getVocabularyEntry,
   saveVocabularyEntry,
   updateVocabularyContext,
+  updateVocabularyTranslation,
 } from '../../services/vocabularyStorage.ts'
 import { nextReaderTheme, readerThemes } from '../../theme/readerThemes.ts'
 import type { ReadingRulerMode } from '../../types/preferences.ts'
@@ -28,13 +30,13 @@ import {
   scrollToBookmarkMark,
   scrollToRatio,
   scrollToVocabularyMark,
-  sentenceAroundLookup,
-  sentenceAroundVocabulary,
+  sentenceWindowAroundLookup,
+  sentenceWindowAroundVocabulary,
   textLineSpanAtOffset,
   vocabularyIdFromTarget,
 } from '../../utils/readerDom.ts'
 import { alignNormalizedToRaw, rawSpanFromNormalized } from '../../utils/speechAlign.ts'
-import { formatPercent } from '../../utils/text.ts'
+import { errorMessage, formatPercent } from '../../utils/text.ts'
 import { AudioBar } from './components/AudioBar.tsx'
 import { PageRibbonBookmark } from './components/PageRibbonBookmark.tsx'
 import { usePageTurnEdges } from './hooks/usePageTurnEdges.ts'
@@ -48,6 +50,15 @@ import { ReadingRuler } from './components/ReadingRuler.tsx'
 import { TranslationSheet } from './components/TranslationSheet.tsx'
 import { TtsHighlightOverlay } from './components/TtsHighlightOverlay.tsx'
 import { usePageTranslation } from './hooks/usePageTranslation.ts'
+
+interface RecheckSession {
+  source: string
+  current: string
+  status: 'loading' | 'ready' | 'error'
+  options: string[]
+  error: string | null
+  apply: (translation: string) => void
+}
 import { useReaderDocument } from './hooks/useReaderDocument.ts'
 import { useReadingClock } from './hooks/useReadingClock.ts'
 import { useRemainingChapter } from './hooks/useRemainingChapter.ts'
@@ -82,6 +93,7 @@ export function ReaderPage() {
   const [rulerBand, setRulerBand] = useState(36)
   const [ribbonExpanded, setRibbonExpanded] = useState(false)
   const [ttsAutoScroll, setTtsAutoScroll] = useState(true)
+  const [recheck, setRecheck] = useState<RecheckSession | null>(null)
   const sectionKey = reader.section ? `${reader.book?.id ?? ''}:${reader.section.index}` : ''
   const pageTranslation = usePageTranslation()
   const vocabulary = useSectionVocabulary(reader.book?.id, reader.section?.index)
@@ -155,13 +167,10 @@ export function ReaderPage() {
       const body = bodyRef.current
       const book = reader.book
       if (body) highlightSelectionIn(body)
-      const context =
-        body && shouldUseSentenceContext(text)
-          ? sentenceAroundLookup(body) ?? undefined
-          : undefined
+      const window = selectionWindow(body, text)
       refreshLookupAnchor()
       if (!book) {
-        lookup.lookup(text, { context })
+        lookup.lookup(text, window)
         return
       }
       const fromMark = body ? getLookupMarkLocation(body) : null
@@ -169,8 +178,8 @@ export function ReaderPage() {
         ? { sectionIndex: reader.section?.index ?? 0, startOffset: fromMark.startOffset, length: fromMark.length }
         : undefined
       void findVocabularyEntryForSelection(book.id, text, location).then((entry) => {
-        if (entry) lookup.lookup(text, { saved: true, entryId: entry.id, context })
-        else lookup.lookup(text, { context })
+        if (entry) lookup.lookup(text, { saved: true, entryId: entry.id, ...window })
+        else lookup.lookup(text, window)
       })
     },
   })
@@ -202,22 +211,13 @@ export function ReaderPage() {
       const body = bodyRef.current
       setLookupAnchor(body ? getVocabularyMarkRect(body, entryId) : null)
       const entry = vocabulary.entries.find((item) => item.id === entryId)
-      const contextFromDom =
-        body && shouldUseSentenceContext(entry?.source ?? '')
-          ? sentenceAroundVocabulary(body, entryId)
-          : null
-
       if (entry) {
-        lookup.openSaved(entry, { context: contextFromDom ?? entry.context })
+        lookup.openSaved(entry, savedLookupWindow(body, entry))
         return
       }
       void getVocabularyEntry(entryId).then((found) => {
         if (!found) return
-        const liveContext =
-          body && shouldUseSentenceContext(found.source)
-            ? sentenceAroundVocabulary(body, entryId)
-            : null
-        lookup.openSaved(found, { context: liveContext ?? found.context })
+        lookup.openSaved(found, savedLookupWindow(body, found))
       })
     }
 
@@ -262,11 +262,7 @@ export function ReaderPage() {
         const scroller = scrollerRef.current
         const body = bodyRef.current
         if (scroller && body) scrollToVocabularyMark(scroller, body, entry.id)
-        const liveContext =
-          body && shouldUseSentenceContext(entry.source)
-            ? sentenceAroundVocabulary(body, entry.id)
-            : null
-        lookup.openSaved(entry, { context: liveContext ?? entry.context })
+        lookup.openSaved(entry, savedLookupWindow(body, entry))
         if (scroller) {
           const max = scroller.scrollHeight - scroller.clientHeight
           const ratio = max <= 0 ? 1 : scroller.scrollTop / max
@@ -292,16 +288,18 @@ export function ReaderPage() {
 
   useEffect(() => {
     if (lookup.status !== 'ready' || !lookup.saved || !lookup.entryId) return
-    if (!lookup.request?.context) return
+    if (!lookup.request?.context && !lookup.request?.after) return
     void updateVocabularyContext(
       lookup.entryId,
       lookup.request.context,
       lookup.sentenceTranslation ?? undefined,
+      lookup.request.after,
     ).then((updated) => {
       if (updated) vocabulary.upsertLocal(updated)
     })
   }, [
     lookup.entryId,
+    lookup.request?.after,
     lookup.request?.context,
     lookup.saved,
     lookup.sentenceTranslation,
@@ -538,7 +536,7 @@ export function ReaderPage() {
     const context =
       lookup.request.context ||
       (body && shouldUseSentenceContext(lookup.request.text)
-        ? sentenceAroundLookup(body) ?? undefined
+        ? sentenceWindowAroundLookup(body).sentence ?? undefined
         : undefined)
 
     try {
@@ -550,6 +548,7 @@ export function ReaderPage() {
         location,
         context,
         contextTranslation: lookup.sentenceTranslation ?? undefined,
+        contextAfter: lookup.request.after,
       })
       clearLookupHighlight(body)
       vocabulary.upsertLocal(saved)
@@ -559,6 +558,47 @@ export function ReaderPage() {
     } catch {
       // ignore save failures for personal offline use
     }
+  }
+
+  function startRecheck(input: {
+    source: string
+    current: string
+    context?: string
+    after?: string
+    apply: (translation: string) => void
+  }) {
+    setRecheck({
+      source: input.source,
+      current: input.current,
+      status: 'loading',
+      options: [],
+      error: null,
+      apply: input.apply,
+    })
+    void recheckTranslation({
+      text: input.source,
+      current: input.current,
+      context: input.context,
+      after: input.after,
+    })
+      .then((result) => {
+        setRecheck((session) =>
+          session && session.source === input.source && session.current === input.current
+            ? { ...session, status: 'ready', options: result.options, error: null }
+            : session,
+        )
+      })
+      .catch((caught: unknown) => {
+        setRecheck((session) =>
+          session
+            ? {
+                ...session,
+                status: 'error',
+                error: errorMessage(caught, 'Não foi possível checar agora.'),
+              }
+            : session,
+        )
+      })
   }
 
   const canJumpToStop = Boolean(
@@ -584,6 +624,29 @@ export function ReaderPage() {
         onBookmark={toggleBookmark}
         onSpeak={speakSelection}
         onSave={() => void toggleSave()}
+        onRecheck={() => {
+          if (!lookup.request || !lookup.translation) return
+          const request = lookup.request
+          const current = lookup.translation
+          void startRecheck({
+            source: request.text,
+            current,
+            context: request.context,
+            after: request.after,
+            apply: (translation) => {
+              lookup.replaceTranslation(translation)
+              void rememberTranslation(request.text, translation, {
+                context: request.context,
+                after: request.after,
+              })
+              if (!lookup.saved || !lookup.entryId) return
+              const entryId = lookup.entryId
+              void updateVocabularyTranslation(entryId, translation).then((updated) => {
+                if (updated) vocabulary.upsertLocal(updated)
+              })
+            },
+          })
+        }}
       />
     ) : null
 
@@ -671,6 +734,22 @@ export function ReaderPage() {
               fontSize={preferences.fontSize}
               lineHeight={preferences.lineHeight}
               kindle={theme.id === 'kindle'}
+              onRecheck={(paragraphIndex, sentenceIndex) => {
+                const sentence = pageTranslation.paragraphs[paragraphIndex]?.[sentenceIndex]
+                if (!sentence) return
+                const after =
+                  pageTranslation.paragraphs[paragraphIndex]?.[sentenceIndex + 1]?.original ??
+                  pageTranslation.paragraphs[paragraphIndex + 1]?.[0]?.original
+                void startRecheck({
+                  source: sentence.original,
+                  current: sentence.translation,
+                  after,
+                  apply: (translation) => {
+                    pageTranslation.replaceSentence(paragraphIndex, sentenceIndex, translation)
+                    void rememberTranslation(sentence.original, translation, { after })
+                  },
+                })
+              }}
             />
           ) : (
             <ReaderBody
@@ -768,6 +847,42 @@ export function ReaderPage() {
         onPick={moveTo}
       />
       <ReadingBrightnessOverlay strength={preferences.readingBrightness} />
+      {recheck && (
+        <TranslationRecheckDialog
+          open
+          source={recheck.source}
+          current={recheck.current}
+          status={recheck.status}
+          options={recheck.options}
+          error={recheck.error}
+          onClose={() => setRecheck(null)}
+          onChoose={(translation) => {
+            recheck.apply(translation)
+            setRecheck(null)
+          }}
+        />
+      )}
     </Box>
   )
+}
+
+function selectionWindow(body: HTMLElement | null, text: string): { context?: string; after?: string } {
+  if (!body) return {}
+  const window = sentenceWindowAroundLookup(body)
+  return {
+    context: shouldUseSentenceContext(text) ? window.sentence ?? undefined : undefined,
+    after: window.after,
+  }
+}
+
+function savedLookupWindow(
+  body: HTMLElement | null,
+  entry: VocabularyRecord,
+): { context?: string; after?: string } {
+  const live = body ? sentenceWindowAroundVocabulary(body, entry.id) : { sentence: null }
+  const liveContext = shouldUseSentenceContext(entry.source) ? live.sentence ?? undefined : undefined
+  return {
+    context: liveContext ?? entry.context,
+    after: live.after ?? entry.contextAfter,
+  }
 }

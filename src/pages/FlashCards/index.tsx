@@ -18,8 +18,11 @@ import {
 } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { TranslationRecheckDialog } from '../../components/TranslationRecheckDialog.tsx'
 import { usePreferences } from '../../hooks/usePreferences.ts'
 import { useSpeech } from '../../hooks/useSpeech.ts'
+import { recheckTranslation, rememberTranslation } from '../../services/translationService.ts'
+import { errorMessage } from '../../utils/text.ts'
 import type { ReaderNavigationState } from '../../types/readerNavigation.ts'
 import { FlashcardReportDialog } from './components/FlashcardReportDialog.tsx'
 import { FlashCardsHelpDialog } from './components/FlashCardsHelpDialog.tsx'
@@ -36,12 +39,38 @@ export function FlashCardsPage() {
   const [showContextHint, setShowContextHint] = useState(false)
   const [showMnemonicHint, setShowMnemonicHint] = useState(false)
   const [usedHint, setUsedHint] = useState(false)
+  const [checkOpen, setCheckOpen] = useState(false)
+  const [checkStatus, setCheckStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [checkOptions, setCheckOptions] = useState<string[]>([])
+  const [checkError, setCheckError] = useState<string | null>(null)
 
   useEffect(() => {
     setShowContextHint(false)
     setShowMnemonicHint(false)
     setUsedHint(false)
   }, [flash.current?.id])
+
+  async function checkTranslation() {
+    const card = flash.current
+    if (!card) return
+    setCheckOpen(true)
+    setCheckStatus('loading')
+    setCheckOptions([])
+    setCheckError(null)
+    try {
+      const result = await recheckTranslation({
+        text: card.source,
+        current: card.translation,
+        context: card.context,
+        after: card.contextAfter,
+      })
+      setCheckOptions(result.options)
+      setCheckStatus('ready')
+    } catch (caught: unknown) {
+      setCheckError(errorMessage(caught, 'Não foi possível checar agora.'))
+      setCheckStatus('error')
+    }
+  }
 
   return (
     <Box sx={{ px: 2, pt: 'calc(20px + env(safe-area-inset-top))', pb: 3 }}>
@@ -302,10 +331,34 @@ export function FlashCardsPage() {
                 <IconButton aria-label="Reportar ou corrigir tradução" onClick={() => setReportOpen(true)}>
                   <FlagOutlinedIcon />
                 </IconButton>
+                {flash.flipped && (
+                  <Button size="small" onClick={() => void checkTranslation()}>
+                    Não parece certo
+                  </Button>
+                )}
                 <Button size="small" onClick={() => void flash.knowCard(flash.current.id)}>
                   Já sei
                 </Button>
               </Box>
+              <TranslationRecheckDialog
+                open={checkOpen}
+                source={flash.current.source}
+                current={flash.current.translation}
+                status={checkStatus}
+                options={checkOptions}
+                error={checkError}
+                onClose={() => setCheckOpen(false)}
+                onChoose={(translation) => {
+                  const card = flash.current
+                  if (!card) return
+                  void flash.fixTranslation(card.id, translation)
+                  void rememberTranslation(card.source, translation, {
+                    context: card.context,
+                    after: card.contextAfter,
+                  })
+                  setCheckOpen(false)
+                }}
+              />
               <FlashcardReportDialog
                 open={reportOpen}
                 source={flash.current.source}

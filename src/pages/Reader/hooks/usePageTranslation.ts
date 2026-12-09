@@ -33,7 +33,7 @@ export function usePageTranslation() {
       try {
         const sourceParagraphs = extractParagraphTexts(body)
         const units = sourceParagraphs.length > 0 ? sourceParagraphs : [plainText]
-        const translated = await translateFormattedParagraphs(units, mode, () => requestRef.current !== requestId)
+        const translated = await translateFormattedParagraphs(units, () => requestRef.current !== requestId)
         if (requestRef.current !== requestId) return
         setParagraphs(translated)
         setStatus('ready')
@@ -46,30 +46,50 @@ export function usePageTranslation() {
     [clear],
   )
 
-  return { status, error, paragraphs, shownMode, translateSection, clear }
+  const replaceSentence = useCallback((paragraphIndex: number, sentenceIndex: number, translation: string) => {
+    setParagraphs((current) =>
+      current.map((paragraph, index) => {
+        if (index !== paragraphIndex) return paragraph
+        return paragraph.map((sentence, position) =>
+          position === sentenceIndex ? { ...sentence, translation } : sentence,
+        )
+      }),
+    )
+  }, [])
+
+  return { status, error, paragraphs, shownMode, translateSection, replaceSentence, clear }
 }
 
 async function translateFormattedParagraphs(
   sourceParagraphs: string[],
-  mode: Exclude<PageTranslationMode, 'off'>,
   cancelled: () => boolean,
 ): Promise<TranslatedSentence[][]> {
+  const sentencesByParagraph = sourceParagraphs.map((paragraph) => splitIntoSentences(paragraph))
   const result: TranslatedSentence[][] = []
-  for (const paragraph of sourceParagraphs) {
+  for (let paragraphIndex = 0; paragraphIndex < sentencesByParagraph.length; paragraphIndex += 1) {
     if (cancelled()) return result
-    const sentences = mode === 'inline' ? splitIntoSentences(paragraph) : [paragraph]
+    const sentences = sentencesByParagraph[paragraphIndex] ?? []
     const translated: TranslatedSentence[] = []
-    for (const sentence of sentences) {
+    for (let sentenceIndex = 0; sentenceIndex < sentences.length; sentenceIndex += 1) {
       if (cancelled()) return result
-      translated.push({ original: sentence, translation: await translateUnit(sentence) })
+      const sentence = sentences[sentenceIndex] ?? ''
+      const after = sentenceAfter(sentencesByParagraph, paragraphIndex, sentenceIndex)
+      translated.push({ original: sentence, translation: await translateUnit(sentence, after) })
     }
     result.push(translated)
   }
   return result
 }
 
-async function translateUnit(text: string): Promise<string> {
+function sentenceAfter(paragraphs: string[][], paragraphIndex: number, sentenceIndex: number): string | undefined {
+  const paragraph = paragraphs[paragraphIndex] ?? []
+  const nextInParagraph = paragraph[sentenceIndex + 1]
+  if (nextInParagraph) return nextInParagraph
+  return paragraphs[paragraphIndex + 1]?.[0]
+}
+
+async function translateUnit(text: string, after?: string): Promise<string> {
   if (text.length > 450) return translateLongText(text)
-  const result = await translateToPortuguese(text)
+  const result = await translateToPortuguese(text, { after })
   return result.translation
 }

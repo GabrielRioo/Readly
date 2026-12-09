@@ -94,28 +94,59 @@ export function sentenceAroundVocabulary(root: HTMLElement, entryId: string): st
   return sentenceAroundOffsets(root, startOffset, length)
 }
 
+export interface SentenceWindow {
+  sentence: string | null
+  before?: string
+  after?: string
+}
+
+/** Sentence under the lookup highlight, plus the sentences beside it. */
+export function sentenceWindowAroundLookup(root: HTMLElement): SentenceWindow {
+  const location = getLookupMarkLocation(root)
+  if (!location) return { sentence: null }
+  return sentenceWindowAroundOffsets(root, location.startOffset, location.length)
+}
+
+/** Sentence around a saved vocabulary mark, plus the sentences beside it. */
+export function sentenceWindowAroundVocabulary(root: HTMLElement, entryId: string): SentenceWindow {
+  const mark = root.querySelector<HTMLElement>(`mark[${VOCAB_ID_ATTR}="${CSS.escape(entryId)}"]`)
+  if (!mark) return { sentence: null }
+  const startOffset = textOffsetOf(root, mark)
+  if (startOffset < 0) return { sentence: null }
+  const length = mark.textContent?.length ?? 0
+  if (length <= 0) return { sentence: null }
+  return sentenceWindowAroundOffsets(root, startOffset, length)
+}
+
 export function sentenceAroundOffsets(
   root: HTMLElement,
   startOffset: number,
   length: number,
 ): string | null {
+  return sentenceWindowAroundOffsets(root, startOffset, length).sentence
+}
+
+export function sentenceWindowAroundOffsets(
+  root: HTMLElement,
+  startOffset: number,
+  length: number,
+): SentenceWindow {
   const full = collectPlainText(root)
-  if (!full) return null
+  const bounds = findSentenceBounds(full, startOffset, length)
+  if (!bounds) return { sentence: null }
 
-  const start = clampIndex(startOffset, 0, full.length)
-  const end = clampIndex(start + length, start, full.length)
-  if (start >= end) return null
+  const sentence = cleanSentence(full.slice(bounds.left, bounds.right))
+  const beforeBounds = bounds.left > 0 ? findSentenceBounds(full, bounds.left - 1, 1) : null
+  const afterStart = skipWhitespace(full, bounds.right)
+  const afterBounds = afterStart < full.length ? findSentenceBounds(full, afterStart, 1) : null
+  const before = beforeBounds ? cleanSentence(full.slice(beforeBounds.left, beforeBounds.right)) : ''
+  const after = afterBounds ? cleanSentence(full.slice(afterBounds.left, afterBounds.right)) : ''
 
-  let left = start
-  while (left > 0 && !isSentenceBoundary(full[left - 1] ?? '')) left -= 1
-  while (left < start && /\s/.test(full[left] ?? '')) left += 1
-
-  let right = end
-  while (right < full.length && !isSentenceBoundary(full[right] ?? '')) right += 1
-  if (right < full.length && isSentenceBoundary(full[right] ?? '')) right += 1
-
-  const sentence = full.slice(left, right).replace(/\s+/g, ' ').trim()
-  return sentence || null
+  return {
+    sentence,
+    before: before && before !== sentence ? before : undefined,
+    after: after && after !== sentence ? after : undefined,
+  }
 }
 
 /** Plain text of the reader body (same offset space as vocabulary marks). */
@@ -339,6 +370,38 @@ function collectPlainText(root: HTMLElement): string {
 
 function isSentenceBoundary(char: string): boolean {
   return /[.!?…]/.test(char)
+}
+
+function cleanSentence(value: string): string | null {
+  const sentence = value.replace(/\s+/g, ' ').trim()
+  return sentence || null
+}
+
+function skipWhitespace(value: string, index: number): number {
+  let cursor = index
+  while (cursor < value.length && /\s/.test(value[cursor] ?? '')) cursor += 1
+  return cursor
+}
+
+function findSentenceBounds(
+  full: string,
+  startOffset: number,
+  length: number,
+): { left: number; right: number } | null {
+  if (!full) return null
+  const start = clampIndex(startOffset, 0, full.length)
+  const end = clampIndex(start + length, start, full.length)
+  if (start >= end || start >= full.length) return null
+
+  let left = start
+  while (left > 0 && !isSentenceBoundary(full[left - 1] ?? '')) left -= 1
+  while (left < end && /\s/.test(full[left] ?? '')) left += 1
+
+  let right = end
+  while (right < full.length && !isSentenceBoundary(full[right] ?? '')) right += 1
+  if (right < full.length && isSentenceBoundary(full[right] ?? '')) right += 1
+  if (left >= right) return null
+  return { left, right }
 }
 
 function clampIndex(value: number, min: number, max: number): number {

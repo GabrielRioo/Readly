@@ -149,6 +149,25 @@ export function ProgressPage() {
             </Box>
           </Panel>
 
+          <Panel>
+            <Typography sx={{ fontWeight: 700 }}>Flashcards</Typography>
+            {stats.flashcards.deck === 0 && stats.flashcards.known === 0 ? (
+              <Typography color="text.secondary" sx={{ mt: 1 }}>
+                Salve palavras no leitor para acompanhar a revisão aqui.
+              </Typography>
+            ) : (
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1, mt: 1.75 }}>
+                <Tile value={String(stats.flashcards.due)} label="para revisar agora" />
+                <Tile value={String(stats.flashcards.reviewedToday)} label="revisados hoje" />
+                <Tile value={String(stats.flashcards.learning)} label="aprendendo" />
+                <Tile value={String(stats.flashcards.reviewing)} label="em revisão" />
+                <Tile value={String(stats.flashcards.deck)} label="no baralho" />
+                <Tile value={String(stats.flashcards.known)} label="já sei" />
+                <Tile wide value={String(stats.flashcards.lapses)} label="vezes que errou" />
+              </Box>
+            )}
+          </Panel>
+
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.5 }}>
             <Panel>
               <TranslateOutlinedIcon sx={{ color: 'text.secondary', fontSize: 20 }} />
