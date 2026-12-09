@@ -81,7 +81,7 @@ export function ReadingActivity({
         </Typography>
         <ReadingFlame
           days={rhythm.days}
-          lit={rhythm.lit}
+          lit={todayMs > 0}
           monochrome={monochrome}
           protectionsLeft={protectionsLeft}
         />
@@ -382,8 +382,10 @@ function ReadingFlame({
   protectionsLeft: number
 }) {
   const hint = lit
-    ? `${days} ${days === 1 ? 'dia lido' : 'dias lidos'} neste ritmo. Cada dia de leitura aumenta, inclusive no fim de semana. Sem ler no fim de semana, o fogo continua. Um dia útil em branco também. No segundo, dá para manter com uma proteção (${protectionsLeft} de ${MONTHLY_READING_PROTECTIONS} neste mês).`
-    : `O fogo acende no dia em que você lê. Fim de semana sem leitura não apaga. Proteções restantes neste mês: ${protectionsLeft}.`
+    ? `${days} ${days === 1 ? 'dia lido' : 'dias lidos'} neste ritmo. O fogo fica colorido no dia em que você lê.`
+    : days > 0
+      ? `${days} ${days === 1 ? 'dia' : 'dias'} neste ritmo. O fogo colore de novo quando você ler hoje. Proteções restantes neste mês: ${protectionsLeft}.`
+      : `O fogo acende no dia em que você lê. Fim de semana sem leitura não apaga. Proteções restantes neste mês: ${protectionsLeft}.`
 
   return (
     <Tooltip title={hint} enterTouchDelay={0}>
@@ -392,14 +394,17 @@ function ReadingFlame({
           display: 'inline-flex',
           alignItems: 'center',
           gap: 0.25,
-          color: lit ? (monochrome ? '#2a2a2a' : '#e07a3d') : '#9a9a9a',
-          opacity: lit ? 1 : 0.38,
+          color: lit ? (monochrome ? '#2a2a2a' : '#e07a3d') : 'text.secondary',
         }}
       >
         <LocalFireDepartmentRoundedIcon
-          sx={{ fontSize: 22, color: lit ? (monochrome ? '#2a2a2a' : '#e07a3d') : '#9a9a9a' }}
+          sx={{
+            fontSize: 22,
+            color: lit ? (monochrome ? '#2a2a2a' : '#e07a3d') : '#9a9a9a',
+            opacity: lit ? 1 : 0.38,
+          }}
         />
-        {lit && days > 0 && (
+        {days > 0 && (
           <Typography component="span" sx={{ fontWeight: 700, fontSize: 14, lineHeight: 1 }}>
             {days}
           </Typography>

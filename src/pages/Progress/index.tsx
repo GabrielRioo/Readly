@@ -49,7 +49,12 @@ export function ProgressPage() {
               <Typography variant="body2" color="text.secondary">
                 Hoje
               </Typography>
-              <RhythmMark days={stats.rhythmDays} kindle={kindle} protectionsLeft={protectionsLeft} />
+              <RhythmMark
+                days={stats.rhythmDays}
+                lit={stats.todayMs > 0}
+                kindle={kindle}
+                protectionsLeft={protectionsLeft}
+              />
             </Box>
             <Typography
               sx={{
@@ -252,14 +257,15 @@ function Tile({ value, label, wide = false }: { value: string; label: string; wi
 
 function RhythmMark({
   days,
+  lit,
   kindle,
   protectionsLeft,
 }: {
   days: number
+  lit: boolean
   kindle: boolean
   protectionsLeft: number
 }) {
-  const lit = days > 0
   return (
     <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
       <Box
@@ -267,12 +273,15 @@ function RhythmMark({
           display: 'inline-flex',
           alignItems: 'center',
           gap: 0.35,
-          color: lit ? (kindle ? 'text.primary' : '#e07a3d') : '#9a9a9a',
-          opacity: lit ? 1 : 0.38,
+          color: lit ? (kindle ? 'text.primary' : '#e07a3d') : 'text.secondary',
         }}
       >
         <LocalFireDepartmentRoundedIcon
-          sx={{ fontSize: 22, color: lit ? (kindle ? '#2a2a2a' : '#e07a3d') : '#9a9a9a' }}
+          sx={{
+            fontSize: 22,
+            color: lit ? (kindle ? '#2a2a2a' : '#e07a3d') : '#9a9a9a',
+            opacity: lit ? 1 : 0.38,
+          }}
         />
         <Typography component="span" sx={{ fontWeight: 750, fontSize: '1.15rem', lineHeight: 1 }}>
           {days}
