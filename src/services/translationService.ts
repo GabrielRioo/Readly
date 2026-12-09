@@ -190,22 +190,30 @@ async function requestContextualTranslation(
   after?: string,
 ): Promise<TranslationResult> {
   const reduced = sentenceLeavingPhrase(sentence, phrase)
-  const [sentenceResult, reducedResult, phraseResult] = await Promise.all([
+  const [sentenceResult, reducedResult, phraseResult, marked] = await Promise.all([
     after ? translateWithFollower(sentence, after) : translatePassage(sentence),
-    reduced && after ? translateWithFollower(reduced, after) : Promise.resolve(null),
+    reduced
+      ? after
+        ? translateWithFollower(reduced, after)
+        : translatePassage(reduced)
+      : Promise.resolve(null),
     fetchGoogle(phrase),
+    markedPhraseInContext(phrase, sentence, after),
   ])
 
-  const gloss = reducedResult ? glossFromDifference(sentenceResult.translation, reducedResult.translation) : null
-  const marked = gloss ? null : await markedPhraseTranslation(phrase, sentence)
-  const primary = gloss || marked || phraseResult.translation
+  const gloss = reducedResult
+    ? glossFromDifference(sentenceResult.translation, reducedResult.translation)
+    : null
+  const primary = choosePhraseTranslation(
+    phrase,
+    sentenceResult.translation,
+    marked,
+    phraseResult.translation,
+    gloss,
+  )
   const pool = [...phraseResult.alternatives]
-  if (!gloss) {
-    pool.push(...(await fetchAlternativeMeanings(phrase, primary)))
-  }
-  const meanings = gloss
-    ? alternativesTouching(pool, gloss, primary)
-    : collectAlternatives(pool, primary)
+  if (gloss && fitsSelection(gloss, phrase)) pool.push(gloss)
+  const meanings = collectAlternatives(pool, primary).filter((item) => fitsSelection(item, phrase))
 
   return {
     translation: primary,
@@ -273,11 +281,51 @@ async function markedWindowTranslation(sentence: string, after: string): Promise
   return extractMarkedTranslation(raw.translation)
 }
 
-async function markedPhraseTranslation(phrase: string, sentence: string): Promise<string | null> {
+async function markedPhraseInContext(
+  phrase: string,
+  sentence: string,
+  after?: string,
+): Promise<string | null> {
   const marked = markPhraseInSentence(phrase, sentence)
   if (!marked) return null
-  const raw = await fetchGoogle(marked.query)
+  const query = after ? `${marked.query} ${after}` : marked.query
+  const raw = await fetchGoogle(query.length > MAX_CHARS ? marked.query : query)
   return extractMarkedTranslation(raw.translation)
+}
+
+/** The popup shows only the selection. A longer leftover from the sentence is not the gloss. */
+function fitsSelection(candidate: string, source: string): boolean {
+  const sourceWords = source.split(/\s+/).filter(Boolean).length
+  const words = candidate.split(/\s+/).filter(Boolean)
+  if (sourceWords === 0 || words.length === 0) return false
+  if (words.length > Math.max(4, sourceWords * 2 + 1)) return false
+  const content = contentStems(candidate).size
+  const allowance = sourceWords === 1 ? sourceWords + 1 : sourceWords
+  return content > 0 && content <= allowance
+}
+
+function choosePhraseTranslation(
+  phrase: string,
+  sentence: string,
+  marked: string | null,
+  plain: string,
+  gloss: string | null,
+): string {
+  const sentenceStems = contentStems(sentence)
+  const markedOk = marked && fitsSelection(marked, phrase) ? marked : null
+  const plainOk = fitsSelection(plain, phrase) ? plain : null
+  const glossOk = gloss && fitsSelection(gloss, phrase) ? gloss : null
+  const hits = (value: string | null) => Boolean(value && overlapScore(value, sentenceStems) > 0)
+
+  if (markedOk && hits(markedOk)) return markedOk
+
+  const contextual = [glossOk, plainOk]
+    .filter((item): item is string => Boolean(item && hits(item)))
+    .sort((a, b) => a.split(/\s+/).length - b.split(/\s+/).length)
+  if (contextual[0]) return contextual[0]
+  if (markedOk) return markedOk
+  if (plainOk) return plainOk
+  return marked || plain
 }
 
 const googleMemo = new Map<string, Promise<{ translation: string; alternatives: string[] }>>()
@@ -458,9 +506,9 @@ function normalizeNeighbor(after: string | undefined, text: string): string | un
 
 function cacheKey(text: string, context?: string, after?: string): string {
   const base = text.toLowerCase()
-  const tail = after ? `|aft1:${after.toLowerCase()}` : ''
-  if (!context) return `gtx3:${base}${tail}`
-  return `${base}|ctx5:${context.toLowerCase()}${tail}`
+  const tail = after ? `|aft2:${after.toLowerCase()}` : ''
+  if (!context) return `gtx4:${base}${tail}`
+  return `${base}|ctx6:${context.toLowerCase()}${tail}`
 }
 
 function pushDistinct(options: string[], candidate: string, current: string): void {
@@ -502,7 +550,7 @@ function glossFromDifference(full: string, reduced: string): string | null {
   let current: string[] = []
   let hasNew = false
   const flush = () => {
-    if (hasNew && current.length > 0 && current.length <= 6 && (!best || current.length > best.length)) {
+    if (hasNew && current.length > 0 && current.length <= 6 && (!best || current.length < best.length)) {
       best = [...current]
     }
     current = []
@@ -545,12 +593,6 @@ function sentenceLeavingPhrase(sentence: string, phrase: string): string | null 
   if (!removed || sameMeaning(removed, sentence)) return null
   if (removed.split(/\s+/).length < 2) return null
   return removed
-}
-
-function alternativesTouching(candidates: string[], gloss: string, primary: string): string[] {
-  const glossStems = contentStems(gloss)
-  const touching = candidates.filter((candidate) => overlapScore(candidate, glossStems) > 0)
-  return collectAlternatives(touching, primary)
 }
 
 function contentStems(text: string): Set<string> {
