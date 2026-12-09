@@ -82,7 +82,6 @@ export function ReadingActivity({
         <ReadingFlame
           days={rhythm.days}
           lit={rhythm.lit}
-          accent={accent}
           monochrome={monochrome}
           protectionsLeft={protectionsLeft}
         />
@@ -374,13 +373,11 @@ function startOfDay(date: Date): Date {
 function ReadingFlame({
   days,
   lit,
-  accent,
   monochrome,
   protectionsLeft,
 }: {
   days: number
   lit: boolean
-  accent: string
   monochrome: boolean
   protectionsLeft: number
 }) {
@@ -395,12 +392,12 @@ function ReadingFlame({
           display: 'inline-flex',
           alignItems: 'center',
           gap: 0.25,
-          color: lit ? accent : 'text.disabled',
-          opacity: lit ? 1 : 0.55,
+          color: lit ? (monochrome ? '#2a2a2a' : '#e07a3d') : '#9a9a9a',
+          opacity: lit ? 1 : 0.38,
         }}
       >
         <LocalFireDepartmentRoundedIcon
-          sx={{ fontSize: 22, color: lit ? (monochrome ? accent : '#e07a3d') : 'inherit' }}
+          sx={{ fontSize: 22, color: lit ? (monochrome ? '#2a2a2a' : '#e07a3d') : '#9a9a9a' }}
         />
         {lit && days > 0 && (
           <Typography component="span" sx={{ fontWeight: 700, fontSize: 14, lineHeight: 1 }}>

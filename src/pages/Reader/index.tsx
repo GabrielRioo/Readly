@@ -118,6 +118,7 @@ export function ReaderPage() {
     rulerTop,
     setRulerTop,
     clampRulerTop,
+    reader.status === 'ready' && pageTranslation.shownMode === 'off',
   )
 
   const syncRibbonAtScroll = useCallback(() => {

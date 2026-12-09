@@ -267,10 +267,13 @@ function RhythmMark({
           display: 'inline-flex',
           alignItems: 'center',
           gap: 0.35,
-          color: lit ? (kindle ? 'text.primary' : '#e07a3d') : 'text.disabled',
+          color: lit ? (kindle ? 'text.primary' : '#e07a3d') : '#9a9a9a',
+          opacity: lit ? 1 : 0.38,
         }}
       >
-        <LocalFireDepartmentRoundedIcon sx={{ fontSize: 22 }} />
+        <LocalFireDepartmentRoundedIcon
+          sx={{ fontSize: 22, color: lit ? (kindle ? '#2a2a2a' : '#e07a3d') : '#9a9a9a' }}
+        />
         <Typography component="span" sx={{ fontWeight: 750, fontSize: '1.15rem', lineHeight: 1 }}>
           {days}
         </Typography>
