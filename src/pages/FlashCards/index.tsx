@@ -21,7 +21,7 @@ import { useNavigate } from 'react-router-dom'
 import { TranslationRecheckDialog } from '../../components/TranslationRecheckDialog.tsx'
 import { usePreferences } from '../../hooks/usePreferences.ts'
 import { useSpeech } from '../../hooks/useSpeech.ts'
-import { recheckTranslation, rememberTranslation } from '../../services/translationService.ts'
+import { recheckTranslation, rememberTranslation, type RecheckOption } from '../../services/translationService.ts'
 import { errorMessage } from '../../utils/text.ts'
 import type { ReaderNavigationState } from '../../types/readerNavigation.ts'
 import { FlashcardReportDialog } from './components/FlashcardReportDialog.tsx'
@@ -41,7 +41,7 @@ export function FlashCardsPage() {
   const [usedHint, setUsedHint] = useState(false)
   const [checkOpen, setCheckOpen] = useState(false)
   const [checkStatus, setCheckStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [checkOptions, setCheckOptions] = useState<string[]>([])
+  const [checkOptions, setCheckOptions] = useState<RecheckOption[]>([])
   const [checkError, setCheckError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -348,11 +348,12 @@ export function FlashCardsPage() {
                 options={checkOptions}
                 error={checkError}
                 onClose={() => setCheckOpen(false)}
-                onChoose={(translation) => {
+                onChoose={(option) => {
+                  if (option.kind !== 'gloss') return
                   const card = flash.current
                   if (!card) return
-                  void flash.fixTranslation(card.id, translation)
-                  void rememberTranslation(card.source, translation, {
+                  void flash.fixTranslation(card.id, option.text)
+                  void rememberTranslation(card.source, option.text, {
                     context: card.context,
                     after: card.contextAfter,
                   })

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react'
+import { readerContentScrollMax, readerScrollRatio } from '../../../utils/readerDom.ts'
 
 export function useReadingScroll(
   sectionKey: string,
@@ -14,12 +15,22 @@ export function useReadingScroll(
     if (!element || !sectionKey) return
     const ratio = readInitialRatio()
     const apply = () => {
-      const max = element.scrollHeight - element.clientHeight
+      const space = Math.max(160, element.clientHeight - 120)
+      element.style.setProperty('--reader-end-space', `${space}px`)
+      const max = readerContentScrollMax(element)
       element.scrollTop = max > 0 ? max * ratio : 0
     }
     apply()
     const frame = requestAnimationFrame(apply)
-    return () => cancelAnimationFrame(frame)
+    const observer = new ResizeObserver(() => {
+      const space = Math.max(160, element.clientHeight - 120)
+      element.style.setProperty('--reader-end-space', `${space}px`)
+    })
+    observer.observe(element)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
   }, [sectionKey])
 
   useEffect(() => {
@@ -29,8 +40,7 @@ export function useReadingScroll(
     const onScroll = () => {
       window.clearTimeout(timer)
       timer = window.setTimeout(() => {
-        const max = element.scrollHeight - element.clientHeight
-        publishRatio(max <= 0 ? 1 : element.scrollTop / max)
+        publishRatio(readerScrollRatio(element))
       }, 400)
     }
     element.addEventListener('scroll', onScroll, { passive: true })

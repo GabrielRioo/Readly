@@ -1,10 +1,11 @@
 import { useEffect, useRef, type RefObject } from 'react'
 
-const SLOP = 12
+const SLOP = 18
+const DOUBLE_MS = 520
 
 /**
- * Taps in the empty side margins turn the section. Scrolls, text, popups and
- * menus do not: a tap that closes a popup is ignored for turning.
+ * A double tap in the empty side margins turns the section. A single tap does
+ * not: dragging the reading ruler along the margin used to turn the page.
  */
 export function usePageTurnEdges(
   scrollerRef: RefObject<HTMLElement | null>,
@@ -15,6 +16,7 @@ export function usePageTurnEdges(
     canNext: boolean
     onPrev: () => void
     onNext: () => void
+    onArm?: (side: 'prev' | 'next' | null) => void
   },
 ) {
   const optionsRef = useRef(options)
@@ -25,6 +27,15 @@ export function usePageTurnEdges(
     if (!scroller) return
 
     let start: { x: number; y: number; blocked: boolean } | null = null
+    let lastTap: { side: 'prev' | 'next'; at: number; x: number; y: number } | null = null
+    let armTimer = 0
+
+    const arm = (side: 'prev' | 'next' | null) => {
+      window.clearTimeout(armTimer)
+      optionsRef.current.onArm?.(side)
+      if (!side) return
+      armTimer = window.setTimeout(() => optionsRef.current.onArm?.(null), DOUBLE_MS)
+    }
 
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return
@@ -42,21 +53,53 @@ export function usePageTurnEdges(
       if (!origin || origin.blocked) return
       const current = optionsRef.current
       if (current.blocked || overlayIsOpen()) return
-      if (Math.abs(event.clientX - origin.x) > SLOP || Math.abs(event.clientY - origin.y) > SLOP) return
+      if (Math.abs(event.clientX - origin.x) > SLOP || Math.abs(event.clientY - origin.y) > SLOP) {
+        lastTap = null
+        arm(null)
+        return
+      }
       if (textIsSelected()) return
       const target = event.target
       if (!(target instanceof Element)) return
-      if (target.closest('button, a, input, select, textarea, [role="button"], mark, .reader-html')) return
+      if (target.closest('button, a, input, select, textarea, [role="button"], mark, .reader-html, .reading-ruler-layer')) {
+        return
+      }
 
       const column = scroller.querySelector('.reader-html')
       const bounds = (column ?? scroller).getBoundingClientRect()
-      if (event.clientX < bounds.left && current.canPrev) current.onPrev()
-      else if (event.clientX > bounds.right && current.canNext) current.onNext()
+      const side =
+        event.clientX < bounds.left ? 'prev' : event.clientX > bounds.right ? 'next' : null
+      if (!side) {
+        lastTap = null
+        arm(null)
+        return
+      }
+      if (side === 'prev' && !current.canPrev) return
+      if (side === 'next' && !current.canNext) return
+
+      const now = performance.now()
+      const repeated =
+        lastTap &&
+        lastTap.side === side &&
+        now - lastTap.at < DOUBLE_MS &&
+        Math.abs(event.clientX - lastTap.x) < 48 &&
+        Math.abs(event.clientY - lastTap.y) < 72
+      if (!repeated) {
+        lastTap = { side, at: now, x: event.clientX, y: event.clientY }
+        arm(side)
+        return
+      }
+
+      lastTap = null
+      arm(null)
+      if (side === 'prev') current.onPrev()
+      else current.onNext()
     }
 
     scroller.addEventListener('pointerdown', onPointerDown)
     scroller.addEventListener('pointerup', onPointerUp)
     return () => {
+      window.clearTimeout(armTimer)
       scroller.removeEventListener('pointerdown', onPointerDown)
       scroller.removeEventListener('pointerup', onPointerUp)
     }

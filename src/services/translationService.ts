@@ -23,15 +23,24 @@ export interface TranslationResult {
 export interface TranslateOptions {
   /** Surrounding sentence used to disambiguate a short word/phrase. */
   context?: string
+  /** Previous sentence. Repeated nouns borrow the adjective from here (glass balls → ball). */
+  before?: string
   /** Following sentence. Narrative context avoids literal calques such as sign in → login. */
   after?: string
   /** Skip the local cache and do not write the result back. Used by a manual recheck. */
   fresh?: boolean
+  /** When the reader picks a sentence translation, store it with the gloss. */
+  sentenceTranslation?: string
+}
+
+export interface RecheckOption {
+  kind: 'gloss' | 'sentence'
+  text: string
 }
 
 export interface RecheckResult {
   /** Other readings for this text in context, excluding the one the reader already has. */
-  options: string[]
+  options: RecheckOption[]
 }
 
 export async function translateToPortuguese(
@@ -45,8 +54,9 @@ export async function translateToPortuguese(
   }
 
   const context = normalizeContext(options?.context, text)
+  const before = normalizeNeighbor(options?.before, text)
   const after = normalizeNeighbor(options?.after, text)
-  const key = cacheKey(text, context, after)
+  const key = cacheKey(text, context, before, after)
   if (!options?.fresh) {
     const cached = await db.translations.get(key)
     if (cached) {
@@ -60,8 +70,8 @@ export async function translateToPortuguese(
 
   const result =
     context && shouldUseSentenceContext(text)
-      ? await requestContextualTranslation(text, context, after)
-      : await requestPlainTranslation(text, after)
+      ? await requestContextualTranslation(text, context, before, after)
+      : await requestPlainTranslation(text, before, after)
 
   if (!options?.fresh) {
     await db.translations.put({
@@ -75,23 +85,58 @@ export async function translateToPortuguese(
   return result
 }
 
-/** Asks for another reading of the same text. Empty options means the current one still fits. */
+/**
+ * Other readings after the reader says the current one is wrong.
+ * Does not treat “the engine repeated itself” as proof that the current text is right.
+ */
 export async function recheckTranslation(input: {
   text: string
   current: string
+  /** Sentence translation currently on screen, when the lookup is a short word. */
+  sentence?: string
   context?: string
+  before?: string
   after?: string
 }): Promise<RecheckResult> {
   const current = input.current.replace(/\s+/g, ' ').trim()
+  const shownSentence = input.sentence?.replace(/\s+/g, ' ').trim()
   const result = await translateToPortuguese(input.text, {
     context: input.context,
+    before: input.before,
     after: input.after,
     fresh: true,
   })
-  const options: string[] = []
-  pushDistinct(options, result.translation, current)
-  for (const meaning of result.meanings) pushDistinct(options, meaning, current)
-  return { options: options.slice(0, 3) }
+
+  const options: RecheckOption[] = []
+  if (
+    shownSentence &&
+    result.sentenceTranslation &&
+    !sameMeaning(result.sentenceTranslation, shownSentence)
+  ) {
+    pushOption(options, 'sentence', result.sentenceTranslation, shownSentence)
+  }
+
+  pushOption(options, 'gloss', result.translation, current)
+  for (const meaning of result.meanings) pushOption(options, 'gloss', meaning, current)
+
+  const sentenceSource = input.context && shouldUseSentenceContext(input.text) ? input.context : input.text
+  const clarified = usableClarification(sentenceSource, input.before, input.after)
+  const [sentenceGoogle, wordGoogle] = await Promise.all([
+    fetchGoogle(clarified),
+    fetchGoogle(input.text.replace(/\s+/g, ' ').trim()),
+  ])
+
+  const wordInSentence = Boolean(input.context && shouldUseSentenceContext(input.text))
+  if (wordInSentence && shownSentence) {
+    for (const alt of sentenceGoogle.alternatives) pushOption(options, 'sentence', alt, shownSentence)
+  } else if (!wordInSentence) {
+    for (const alt of sentenceGoogle.alternatives) pushOption(options, 'gloss', alt, current)
+  }
+
+  for (const sense of wordGoogle.senses) pushOption(options, 'gloss', sense, current)
+  for (const alt of wordGoogle.alternatives) pushOption(options, 'gloss', alt, current)
+
+  return { options: options.slice(0, 4) }
 }
 
 /** Stores a translation the reader chose, so the next lookup keeps it. */
@@ -104,14 +149,17 @@ export async function rememberTranslation(
   const chosen = translation.replace(/\s+/g, ' ').trim()
   if (!text || !chosen) return
   const context = normalizeContext(options?.context, text)
+  const before = normalizeNeighbor(options?.before, text)
   const after = normalizeNeighbor(options?.after, text)
-  const key = cacheKey(text, context, after)
+  const key = cacheKey(text, context, before, after)
   const existing = await db.translations.get(key)
+  const sentence =
+    options?.sentenceTranslation?.replace(/\s+/g, ' ').trim() || existing?.sentenceTranslation
   await db.translations.put({
     key,
     translation: chosen,
     meanings: (existing?.meanings ?? []).filter((meaning) => !sameMeaning(meaning, chosen)),
-    sentenceTranslation: existing?.sentenceTranslation,
+    sentenceTranslation: sentence,
     createdAt: Date.now(),
   })
 }
@@ -187,18 +235,21 @@ function splitTranslationChunks(text: string, limit: number): string[] {
 async function requestContextualTranslation(
   phrase: string,
   sentence: string,
+  before?: string,
   after?: string,
 ): Promise<TranslationResult> {
-  const reduced = sentenceLeavingPhrase(sentence, phrase)
+  const full = usableClarification(sentence, before, after)
+  const reducedRaw = sentenceLeavingPhrase(sentence, phrase)
+  const reduced = reducedRaw ? usableClarification(reducedRaw, before, after) : null
   const [sentenceResult, reducedResult, phraseResult, marked] = await Promise.all([
-    after ? translateWithFollower(sentence, after) : translatePassage(sentence),
+    after ? translateWithFollower(full, after) : translatePassage(full),
     reduced
       ? after
         ? translateWithFollower(reduced, after)
         : translatePassage(reduced)
       : Promise.resolve(null),
     fetchGoogle(phrase),
-    markedPhraseInContext(phrase, sentence, after),
+    markedPhraseInContext(phrase, full, after),
   ])
 
   const gloss = reducedResult
@@ -213,7 +264,14 @@ async function requestContextualTranslation(
   )
   const pool = [...phraseResult.alternatives]
   if (gloss && fitsSelection(gloss, phrase)) pool.push(gloss)
-  const meanings = collectAlternatives(pool, primary).filter((item) => fitsSelection(item, phrase))
+  const contextualMeanings = collectAlternatives(pool, primary).filter((item) => fitsSelection(item, phrase))
+  const sentenceStems = contentStems(sentenceResult.translation)
+  const meanings =
+    sentenceStems.size === 0
+      ? contextualMeanings
+      : contextualMeanings.filter(
+          (item) => overlapScore(item, sentenceStems) > 0 || overlapScore(item, contentStems(primary)) > 0,
+        )
 
   return {
     translation: primary,
@@ -222,16 +280,21 @@ async function requestContextualTranslation(
   }
 }
 
-async function requestPlainTranslation(text: string, after?: string): Promise<TranslationResult> {
+async function requestPlainTranslation(
+  text: string,
+  before?: string,
+  after?: string,
+): Promise<TranslationResult> {
+  const source = usableClarification(text, before, after)
   if (after) {
-    const window = await translateWithFollower(text, after)
+    const window = await translateWithFollower(source, after)
     return {
       translation: window.translation,
       meanings: collectAlternatives(window.alternatives, window.translation),
     }
   }
 
-  const result = await fetchGoogle(text)
+  const result = await fetchGoogle(source)
   if (!shouldUseSentenceContext(text)) {
     return { translation: result.translation, meanings: [] }
   }
@@ -317,9 +380,10 @@ function choosePhraseTranslation(
   const glossOk = gloss && fitsSelection(gloss, phrase) ? gloss : null
   const hits = (value: string | null) => Boolean(value && overlapScore(value, sentenceStems) > 0)
 
+  if (glossOk && hits(glossOk)) return glossOk
   if (markedOk && hits(markedOk)) return markedOk
 
-  const contextual = [glossOk, plainOk]
+  const contextual = [plainOk]
     .filter((item): item is string => Boolean(item && hits(item)))
     .sort((a, b) => a.split(/\s+/).length - b.split(/\s+/).length)
   if (contextual[0]) return contextual[0]
@@ -328,9 +392,15 @@ function choosePhraseTranslation(
   return marked || plain
 }
 
-const googleMemo = new Map<string, Promise<{ translation: string; alternatives: string[] }>>()
+const googleMemo = new Map<string, Promise<GoogleReading>>()
 
-function fetchGoogle(text: string): Promise<{ translation: string; alternatives: string[] }> {
+interface GoogleReading {
+  translation: string
+  alternatives: string[]
+  senses: string[]
+}
+
+function fetchGoogle(text: string): Promise<GoogleReading> {
   const hit = googleMemo.get(text)
   if (hit) return hit
   const pending = requestGoogle(text)
@@ -341,10 +411,10 @@ function fetchGoogle(text: string): Promise<{ translation: string; alternatives:
   return pending
 }
 
-async function requestGoogle(text: string): Promise<{ translation: string; alternatives: string[] }> {
+async function requestGoogle(text: string): Promise<GoogleReading> {
   const configured = import.meta.env.VITE_TRANSLATION_API_URL?.trim()
   if (configured) {
-    return { translation: await translateWithConfiguredEndpoint(configured, text), alternatives: [] }
+    return { translation: await translateWithConfiguredEndpoint(configured, text), alternatives: [], senses: [] }
   }
 
   const url = new URL(GOOGLE_ENDPOINT)
@@ -353,6 +423,7 @@ async function requestGoogle(text: string): Promise<{ translation: string; alter
   url.searchParams.set('tl', 'pt-BR')
   url.searchParams.append('dt', 't')
   url.searchParams.append('dt', 'at')
+  url.searchParams.append('dt', 'bd')
   url.searchParams.set('q', text)
 
   let response: Response
@@ -362,19 +433,23 @@ async function requestGoogle(text: string): Promise<{ translation: string; alter
       signal: AbortSignal.timeout(8000),
     })
   } catch {
-    return { translation: await translateWithMyMemory(text), alternatives: [] }
+    return { translation: await translateWithMyMemory(text), alternatives: [], senses: [] }
   }
 
   if (!response.ok) {
-    return { translation: await translateWithMyMemory(text), alternatives: [] }
+    return { translation: await translateWithMyMemory(text), alternatives: [], senses: [] }
   }
 
   const payload: unknown = await response.json()
   const translation = readGoogleTranslation(payload)
   if (!translation) {
-    return { translation: await translateWithMyMemory(text), alternatives: [] }
+    return { translation: await translateWithMyMemory(text), alternatives: [], senses: [] }
   }
-  return { translation, alternatives: readGoogleAlternatives(payload) }
+  return {
+    translation,
+    alternatives: readGoogleAlternatives(payload),
+    senses: readGoogleSenses(payload),
+  }
 }
 
 async function translateWithConfiguredEndpoint(endpoint: string, text: string): Promise<string> {
@@ -504,19 +579,82 @@ function normalizeNeighbor(after: string | undefined, text: string): string | un
   return normalized
 }
 
-function cacheKey(text: string, context?: string, after?: string): string {
+function cacheKey(text: string, context?: string, before?: string, after?: string): string {
   const base = text.toLowerCase()
-  const tail = after ? `|aft2:${after.toLowerCase()}` : ''
-  if (!context) return `gtx4:${base}${tail}`
-  return `${base}|ctx6:${context.toLowerCase()}${tail}`
+  const lead = before ? `|bef:${before.toLowerCase()}` : ''
+  const tail = after ? `|aft3:${after.toLowerCase()}` : ''
+  if (!context) return `gtx5:${base}${lead}${tail}`
+  return `${base}|ctx7:${context.toLowerCase()}${lead}${tail}`
 }
 
-function pushDistinct(options: string[], candidate: string, current: string): void {
+function pushOption(
+  options: RecheckOption[],
+  kind: RecheckOption['kind'],
+  candidate: string,
+  current: string,
+): void {
   const cleaned = normalizeMeaning(candidate)
   if (!cleaned || sameMeaning(cleaned, current)) return
   if (looksLikeEnglishEcho(cleaned, current)) return
-  if (options.some((item) => sameMeaning(item, cleaned))) return
-  options.push(cleaned)
+  if (kind === 'gloss' && cleaned.split(/\s+/).length > 8) return
+  if (cleaned.length > 400) return
+  if (options.some((item) => item.kind === kind && sameMeaning(item.text, cleaned))) return
+  options.push({ kind, text: cleaned })
+}
+
+const FUNCTION_WORD =
+  /^(the|a|an|of|in|on|at|to|for|and|or|but|with|from|by|as|into|over|after|before|about|one|two|three|four|five|six|her|his|its|their|our|my|your|this|that|these|those|some|any|each|both|few|many|other|another|same|such|no|not|very|too|also|just|than|then|there|here|when|where|which|who|whom|whose|what|how|all|per)$/i
+
+/**
+ * Google translates a bare repeated noun on its own ("ball" → "baile") even when the
+ * previous sentence already said "glass balls". Copy that adjective into the query only.
+ */
+function usableClarification(sentence: string, before?: string, after?: string): string {
+  const clarified = clarifyWithNearbyModifiers(sentence, before, after)
+  return clarified.length <= MAX_CHARS ? clarified : sentence
+}
+
+function clarifyWithNearbyModifiers(sentence: string, before?: string, after?: string): string {
+  if (!before && !after) return sentence
+
+  let result = sentence
+  const seen = new Set<string>()
+  const tokens = sentence.match(/[A-Za-z][A-Za-z'’-]+/g) ?? []
+  for (const token of tokens) {
+    const lemma = singularize(token)
+    if (lemma.length < 4 || FUNCTION_WORD.test(token) || seen.has(lemma)) continue
+    seen.add(lemma)
+    const modifier =
+      (before && nearbyModifier(before, lemma)) || (after && nearbyModifier(after, lemma)) || null
+    if (!modifier) continue
+    const nounPattern = new RegExp(`\\b(${escapeRegExp(lemma)}(?:es|s)?)\\b`, 'ig')
+    result = result.replace(nounPattern, (full: string, _noun: string, offset: number, source: string) => {
+      const lead = source.slice(Math.max(0, offset - modifier.length - 1), offset)
+      if (new RegExp(`${escapeRegExp(modifier)}\\s+$`, 'i').test(lead)) return full
+      return `${modifier} ${full}`
+    })
+  }
+  return result
+}
+
+function nearbyModifier(neighbors: string, lemma: string): string | null {
+  const pattern = new RegExp(`\\b([A-Za-z][A-Za-z'’-]{2,})\\s+${escapeRegExp(lemma)}(?:es|s)?\\b`, 'gi')
+  let found: string | null = null
+  for (const match of neighbors.matchAll(pattern)) {
+    const adjective = match[1] ?? ''
+    if (FUNCTION_WORD.test(adjective) || /['’]s?$/i.test(adjective)) continue
+    if (singularize(adjective) === lemma) continue
+    found = adjective.toLowerCase()
+  }
+  return found
+}
+
+function singularize(word: string): string {
+  const lower = word.toLowerCase()
+  if (lower.endsWith('ies') && lower.length > 4) return `${lower.slice(0, -3)}y`
+  if (/(ches|shes|sses|xes|zes)$/.test(lower) && lower.length > 4) return lower.slice(0, -2)
+  if (lower.endsWith('s') && !lower.endsWith('ss') && lower.length > 3) return lower.slice(0, -1)
+  return lower
 }
 
 function stripSuffixTranslation(full: string, suffix: string): string | null {
@@ -638,6 +776,23 @@ function readGoogleTranslation(payload: unknown): string | null {
     .replace(/\s+/g, ' ')
     .trim()
   return chunks || null
+}
+
+function readGoogleSenses(payload: unknown): string[] {
+  if (!Array.isArray(payload) || !Array.isArray(payload[1])) return []
+  const found: string[] = []
+  for (const entry of payload[1]) {
+    if (!Array.isArray(entry) || !Array.isArray(entry[1])) continue
+    for (const sense of entry[1]) {
+      if (typeof sense !== 'string') continue
+      const text = normalizeMeaning(sense)
+      if (!text || text.length > 40 || text.split(/\s+/).length > 4) continue
+      if (found.some((item) => sameMeaning(item, text))) continue
+      found.push(text)
+      if (found.length >= 6) return found
+    }
+  }
+  return found
 }
 
 function readGoogleAlternatives(payload: unknown): string[] {

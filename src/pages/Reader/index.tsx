@@ -3,7 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { usePreferences } from '../../hooks/usePreferences.ts'
 import { useSpeech } from '../../hooks/useSpeech.ts'
-import { recheckTranslation, rememberTranslation, shouldUseSentenceContext } from '../../services/translationService.ts'
+import {
+  recheckTranslation,
+  rememberTranslation,
+  shouldUseSentenceContext,
+  type RecheckOption,
+} from '../../services/translationService.ts'
 import { TranslationRecheckDialog } from '../../components/TranslationRecheckDialog.tsx'
 import {
   deleteVocabularyEntry,
@@ -27,6 +32,8 @@ import {
   highlightSelectionIn,
   promoteLookupToBookmark,
   readerPlainText,
+  readerContentScrollMax,
+  readerScrollRatio,
   scrollToBookmarkMark,
   scrollToRatio,
   scrollToVocabularyMark,
@@ -41,6 +48,7 @@ import { AudioBar } from './components/AudioBar.tsx'
 import { PageRibbonBookmark } from './components/PageRibbonBookmark.tsx'
 import { usePageTurnEdges } from './hooks/usePageTurnEdges.ts'
 import { PageTranslationView } from './components/PageTranslationView.tsx'
+import { SelectionPreview } from './components/SelectionPreview.tsx'
 import { ReaderBody } from './components/ReaderBody.tsx'
 import { ReaderFooter } from './components/ReaderFooter.tsx'
 import { ReaderOptionsMenu } from './components/ReaderOptionsMenu.tsx'
@@ -55,9 +63,10 @@ interface RecheckSession {
   source: string
   current: string
   status: 'loading' | 'ready' | 'error'
-  options: string[]
+  options: RecheckOption[]
   error: string | null
   apply: (translation: string) => void
+  applySentence?: (translation: string) => void
 }
 import { useReaderDocument } from './hooks/useReaderDocument.ts'
 import { useReadingClock } from './hooks/useReadingClock.ts'
@@ -67,6 +76,7 @@ import { useRulerMarginScroll } from './hooks/useRulerMarginScroll.ts'
 import { useSectionVocabulary } from './hooks/useSectionVocabulary.ts'
 import { useTextGestures } from './hooks/useTextGestures.ts'
 import { useTextLookup } from './hooks/useTextLookup.ts'
+import { useTouchSelectionPreview } from './hooks/useTouchSelectionPreview.ts'
 
 const rulerCycle: ReadingRulerMode[] = ['off', 'bar', 'focus']
 
@@ -94,12 +104,14 @@ export function ReaderPage() {
   const [ribbonExpanded, setRibbonExpanded] = useState(false)
   const [ttsAutoScroll, setTtsAutoScroll] = useState(true)
   const [recheck, setRecheck] = useState<RecheckSession | null>(null)
+  const [edgeHint, setEdgeHint] = useState<'prev' | 'next' | null>(null)
   const sectionKey = reader.section ? `${reader.book?.id ?? ''}:${reader.section.index}` : ''
   const pageTranslation = usePageTranslation()
   const vocabulary = useSectionVocabulary(reader.book?.id, reader.section?.index)
   const scrollerRef = useReadingScroll(sectionKey, () => reader.ratioRef.current, (ratio) => {
     void reader.persistRatio(ratio)
   })
+  const selectionPreview = useTouchSelectionPreview(scrollerRef, reader.status === 'ready')
   const remainingLabel = useRemainingChapter(scrollerRef, reader.section?.text ?? '')
 
   const clampRulerTop = useCallback(
@@ -124,8 +136,8 @@ export function ReaderPage() {
   const syncRibbonAtScroll = useCallback(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
-    const max = scroller.scrollHeight - scroller.clientHeight
-    const ratio = max <= 0 ? 0 : scroller.scrollTop / max
+    const max = readerContentScrollMax(scroller)
+    const ratio = max <= 0 ? 0 : Math.min(1, scroller.scrollTop / max)
     void reader.setPageRibbonMarker(ratio)
   }, [reader, scrollerRef])
 
@@ -264,11 +276,7 @@ export function ReaderPage() {
         const body = bodyRef.current
         if (scroller && body) scrollToVocabularyMark(scroller, body, entry.id)
         lookup.openSaved(entry, savedLookupWindow(body, entry))
-        if (scroller) {
-          const max = scroller.scrollHeight - scroller.clientHeight
-          const ratio = max <= 0 ? 1 : scroller.scrollTop / max
-          void reader.persistRatio(ratio)
-        }
+        if (scroller) void reader.persistRatio(readerScrollRatio(scroller))
       })
     }, 40)
 
@@ -364,11 +372,13 @@ export function ReaderPage() {
     canNext: Boolean(
       reader.section && reader.book && reader.section.index < reader.book.sectionCount - 1,
     ),
+    onArm: setEdgeHint,
     onPrev: () => {
       const index = reader.section?.index ?? 0
       if (index <= 0) return
       speech.stop()
       clearLookupRef.current()
+      setEdgeHint(null)
       void reader.goTo(index - 1)
     },
     onNext: () => {
@@ -377,6 +387,7 @@ export function ReaderPage() {
       if (!section || !book || section.index >= book.sectionCount - 1) return
       speech.stop()
       clearLookupRef.current()
+      setEdgeHint(null)
       void reader.goTo(section.index + 1)
     },
   })
@@ -495,9 +506,7 @@ export function ReaderPage() {
     setRibbonExpanded(true)
     if (scroller) {
       scrollToBookmarkMark(scroller, body)
-      const max = scroller.scrollHeight - scroller.clientHeight
-      const ratio = max <= 0 ? 1 : scroller.scrollTop / max
-      void reader.persistRatio(ratio)
+      void reader.persistRatio(readerScrollRatio(scroller))
     }
   }
 
@@ -564,9 +573,12 @@ export function ReaderPage() {
   function startRecheck(input: {
     source: string
     current: string
+    sentence?: string
     context?: string
+    before?: string
     after?: string
     apply: (translation: string) => void
+    applySentence?: (translation: string) => void
   }) {
     setRecheck({
       source: input.source,
@@ -575,11 +587,14 @@ export function ReaderPage() {
       options: [],
       error: null,
       apply: input.apply,
+      applySentence: input.applySentence,
     })
     void recheckTranslation({
       text: input.source,
       current: input.current,
+      sentence: input.sentence,
       context: input.context,
+      before: input.before,
       after: input.after,
     })
       .then((result) => {
@@ -632,12 +647,15 @@ export function ReaderPage() {
           void startRecheck({
             source: request.text,
             current,
+            sentence: lookup.sentenceTranslation ?? undefined,
             context: request.context,
+            before: request.before,
             after: request.after,
             apply: (translation) => {
               lookup.replaceTranslation(translation)
               void rememberTranslation(request.text, translation, {
                 context: request.context,
+                before: request.before,
                 after: request.after,
               })
               if (!lookup.saved || !lookup.entryId) return
@@ -645,6 +663,21 @@ export function ReaderPage() {
               void updateVocabularyTranslation(entryId, translation).then((updated) => {
                 if (updated) vocabulary.upsertLocal(updated)
               })
+            },
+            applySentence: (sentence) => {
+              lookup.replaceSentence(sentence)
+              void rememberTranslation(request.text, current, {
+                context: request.context,
+                before: request.before,
+                after: request.after,
+                sentenceTranslation: sentence,
+              })
+              if (!lookup.saved || !lookup.entryId) return
+              void updateVocabularyContext(lookup.entryId, request.context, sentence, request.after).then(
+                (updated) => {
+                  if (updated) vocabulary.upsertLocal(updated)
+                },
+              )
             },
           })
         }}
@@ -715,6 +748,7 @@ export function ReaderPage() {
             minHeight: 0,
             overscrollBehavior: 'none',
             WebkitOverflowScrolling: 'touch',
+            touchAction: 'manipulation',
             position: 'relative',
           }}
         >
@@ -738,16 +772,22 @@ export function ReaderPage() {
               onRecheck={(paragraphIndex, sentenceIndex) => {
                 const sentence = pageTranslation.paragraphs[paragraphIndex]?.[sentenceIndex]
                 if (!sentence) return
+                const paragraph = pageTranslation.paragraphs[paragraphIndex] ?? []
+                const previousParagraph = pageTranslation.paragraphs[paragraphIndex - 1]
+                const before =
+                  paragraph[sentenceIndex - 1]?.original ??
+                  previousParagraph?.[previousParagraph.length - 1]?.original
                 const after =
-                  pageTranslation.paragraphs[paragraphIndex]?.[sentenceIndex + 1]?.original ??
+                  paragraph[sentenceIndex + 1]?.original ??
                   pageTranslation.paragraphs[paragraphIndex + 1]?.[0]?.original
                 void startRecheck({
                   source: sentence.original,
                   current: sentence.translation,
+                  before,
                   after,
                   apply: (translation) => {
                     pageTranslation.replaceSentence(paragraphIndex, sentenceIndex, translation)
-                    void rememberTranslation(sentence.original, translation, { after })
+                    void rememberTranslation(sentence.original, translation, { before, after })
                   },
                 })
               }}
@@ -772,6 +812,7 @@ export function ReaderPage() {
               {pageTranslation.error}
             </Typography>
           )}
+          <Box className="reader-end-spacer" aria-hidden sx={{ height: 'var(--reader-end-space, 45vh)' }} />
           <TtsHighlightOverlay
             bodyRef={bodyRef}
             scrollerRef={scrollerRef}
@@ -802,6 +843,27 @@ export function ReaderPage() {
           accent={theme.accent}
           onToggle={togglePageRibbon}
         />
+        {edgeHint && (
+          <Box
+            sx={{
+              position: 'absolute',
+              top: '42%',
+              left: edgeHint === 'prev' ? 10 : 'auto',
+              right: edgeHint === 'next' ? 10 : 'auto',
+              zIndex: 6,
+              pointerEvents: 'none',
+              px: 1.1,
+              py: 0.6,
+              borderRadius: 999,
+              bgcolor: 'rgba(20,20,20,0.78)',
+              color: '#fff',
+              fontSize: 12,
+              lineHeight: 1.3,
+            }}
+          >
+            Toque de novo
+          </Box>
+        )}
         <ReadingRuler
           scrollerRef={scrollerRef}
           mode={preferences.readingRuler}
@@ -831,6 +893,7 @@ export function ReaderPage() {
         />
       )}
       {translationPlacement === 'bottom' && translationPanel}
+      {selectionPreview && <SelectionPreview preview={selectionPreview} />}
       {translationPlacement === 'popup' && translationPanel}
       <ReaderFooter
         theme={theme}
@@ -857,8 +920,9 @@ export function ReaderPage() {
           options={recheck.options}
           error={recheck.error}
           onClose={() => setRecheck(null)}
-          onChoose={(translation) => {
-            recheck.apply(translation)
+          onChoose={(option) => {
+            if (option.kind === 'sentence') recheck.applySentence?.(option.text)
+            else recheck.apply(option.text)
             setRecheck(null)
           }}
         />
@@ -867,11 +931,15 @@ export function ReaderPage() {
   )
 }
 
-function selectionWindow(body: HTMLElement | null, text: string): { context?: string; after?: string } {
+function selectionWindow(
+  body: HTMLElement | null,
+  text: string,
+): { context?: string; before?: string; after?: string } {
   if (!body) return {}
   const window = sentenceWindowAroundLookup(body)
   return {
     context: shouldUseSentenceContext(text) ? window.sentence ?? undefined : undefined,
+    before: window.before,
     after: window.after,
   }
 }
@@ -879,11 +947,12 @@ function selectionWindow(body: HTMLElement | null, text: string): { context?: st
 function savedLookupWindow(
   body: HTMLElement | null,
   entry: VocabularyRecord,
-): { context?: string; after?: string } {
+): { context?: string; before?: string; after?: string } {
   const live = body ? sentenceWindowAroundVocabulary(body, entry.id) : { sentence: null }
   const liveContext = shouldUseSentenceContext(entry.source) ? live.sentence ?? undefined : undefined
   return {
     context: liveContext ?? entry.context,
+    before: live.before,
     after: live.after ?? entry.contextAfter,
   }
 }

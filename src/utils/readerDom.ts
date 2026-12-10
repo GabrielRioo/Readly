@@ -136,7 +136,7 @@ export function sentenceWindowAroundOffsets(
   if (!bounds) return { sentence: null }
 
   const sentence = cleanSentence(full.slice(bounds.left, bounds.right))
-  const beforeBounds = bounds.left > 0 ? findSentenceBounds(full, bounds.left - 1, 1) : null
+  const beforeBounds = bounds.left > 0 ? previousSentenceBounds(full, bounds.left) : null
   const afterStart = skipWhitespace(full, bounds.right)
   const afterBounds = afterStart < full.length ? findSentenceBounds(full, afterStart, 1) : null
   const before = beforeBounds ? cleanSentence(full.slice(beforeBounds.left, beforeBounds.right)) : ''
@@ -311,8 +311,21 @@ function scrollMarkIntoView(scroller: HTMLElement, mark: HTMLElement, behavior: 
   }
 }
 
+/** Scroll range of the text, ignoring the blank tail that lets the last lines rise. */
+export function readerContentScrollMax(scroller: HTMLElement): number {
+  const spacer = scroller.querySelector<HTMLElement>('.reader-end-spacer')
+  const spacerHeight = spacer?.offsetHeight ?? 0
+  return Math.max(0, scroller.scrollHeight - scroller.clientHeight - spacerHeight)
+}
+
+export function readerScrollRatio(scroller: HTMLElement): number {
+  const max = readerContentScrollMax(scroller)
+  if (max <= 0) return 1
+  return Math.min(1, Math.max(0, scroller.scrollTop / max))
+}
+
 export function scrollToRatio(scroller: HTMLElement, ratio: number, behavior: ScrollBehavior = 'smooth'): void {
-  const max = scroller.scrollHeight - scroller.clientHeight
+  const max = readerContentScrollMax(scroller)
   const top = max > 0 ? max * clampRatio(ratio) : 0
   if (behavior === 'smooth') scroller.scrollTo({ top, behavior: 'smooth' })
   else scroller.scrollTop = top
@@ -381,6 +394,18 @@ function skipWhitespace(value: string, index: number): number {
   let cursor = index
   while (cursor < value.length && /\s/.test(value[cursor] ?? '')) cursor += 1
   return cursor
+}
+
+/** The sentence that ends before `sentenceLeft`. Probing the space after its period would skip into the next one. */
+function previousSentenceBounds(
+  full: string,
+  sentenceLeft: number,
+): { left: number; right: number } | null {
+  let cursor = sentenceLeft
+  while (cursor > 0 && /\s/.test(full[cursor - 1] ?? '')) cursor -= 1
+  if (cursor > 0 && isSentenceBoundary(full[cursor - 1] ?? '')) cursor -= 1
+  if (cursor <= 0) return null
+  return findSentenceBounds(full, cursor - 1, 1)
 }
 
 function findSentenceBounds(

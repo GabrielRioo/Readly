@@ -73,8 +73,9 @@ async function translateFormattedParagraphs(
     for (let sentenceIndex = 0; sentenceIndex < sentences.length; sentenceIndex += 1) {
       if (cancelled()) return result
       const sentence = sentences[sentenceIndex] ?? ''
+      const before = sentenceBefore(sentencesByParagraph, paragraphIndex, sentenceIndex)
       const after = sentenceAfter(sentencesByParagraph, paragraphIndex, sentenceIndex)
-      translated.push({ original: sentence, translation: await translateUnit(sentence, after) })
+      translated.push({ original: sentence, translation: await translateUnit(sentence, before, after) })
     }
     result.push(translated)
   }
@@ -88,8 +89,16 @@ function sentenceAfter(paragraphs: string[][], paragraphIndex: number, sentenceI
   return paragraphs[paragraphIndex + 1]?.[0]
 }
 
-async function translateUnit(text: string, after?: string): Promise<string> {
+function sentenceBefore(paragraphs: string[][], paragraphIndex: number, sentenceIndex: number): string | undefined {
+  const paragraph = paragraphs[paragraphIndex] ?? []
+  const previousInParagraph = paragraph[sentenceIndex - 1]
+  if (previousInParagraph) return previousInParagraph
+  const previousParagraph = paragraphs[paragraphIndex - 1]
+  return previousParagraph?.[previousParagraph.length - 1]
+}
+
+async function translateUnit(text: string, before?: string, after?: string): Promise<string> {
   if (text.length > 450) return translateLongText(text)
-  const result = await translateToPortuguese(text, { after })
+  const result = await translateToPortuguese(text, { before, after })
   return result.translation
 }

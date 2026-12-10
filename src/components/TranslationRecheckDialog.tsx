@@ -1,4 +1,5 @@
 import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
+import type { RecheckOption } from '../services/translationService.ts'
 
 export function TranslationRecheckDialog({
   open,
@@ -14,10 +15,10 @@ export function TranslationRecheckDialog({
   source: string
   current: string
   status: 'loading' | 'ready' | 'error'
-  options: string[]
+  options: RecheckOption[]
   error: string | null
   onClose: () => void
-  onChoose: (translation: string) => void
+  onChoose: (option: RecheckOption) => void
 }) {
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
@@ -40,20 +41,25 @@ export function TranslationRecheckDialog({
         )}
         {status === 'ready' && options.length === 0 && (
           <Typography sx={{ mt: 2, lineHeight: 1.5 }}>
-            A checagem confirma esta tradução neste contexto.
+            Não encontrei outra tradução diferente desta.
           </Typography>
         )}
         {status === 'ready' && options.length > 0 && (
           <Typography sx={{ mt: 2, lineHeight: 1.5 }}>
-            Há outra leitura possível neste contexto. Quer trocar ou manter a atual?
+            Encontrei outra leitura. Quer trocar ou manter a atual?
           </Typography>
         )}
       </DialogContent>
-      <DialogActions sx={{ flexWrap: 'wrap', gap: 1, px: 3, pb: 2 }}>
+      <DialogActions sx={{ flexDirection: 'column', alignItems: 'stretch', gap: 1, px: 3, pb: 2 }}>
         {status === 'ready' &&
           options.map((option) => (
-            <Button key={option} variant="outlined" onClick={() => onChoose(option)}>
-              Usar “{option}”
+            <Button
+              key={`${option.kind}:${option.text}`}
+              variant="outlined"
+              onClick={() => onChoose(option)}
+              sx={{ textTransform: 'none', justifyContent: 'flex-start', textAlign: 'left' }}
+            >
+              {option.kind === 'sentence' ? `Frase: “${option.text}”` : `Usar “${option.text}”`}
             </Button>
           ))}
         <Button onClick={onClose}>{status === 'ready' && options.length > 0 ? 'Manter a atual' : 'Fechar'}</Button>

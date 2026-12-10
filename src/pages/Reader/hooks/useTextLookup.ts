@@ -8,6 +8,7 @@ export interface LookupRequest {
   origin: 'selection' | 'vocabulary'
   entryId?: string
   context?: string
+  before?: string
   after?: string
 }
 
@@ -24,10 +25,14 @@ export function useTextLookup() {
   useEffect(() => {
     if (!request) return
     // Vocabulary opens still translate when we have sentence context to restore.
-    if (request.origin === 'vocabulary' && !request.context && !request.after) return
+    if (request.origin === 'vocabulary' && !request.context && !request.before && !request.after) return
 
     let active = true
-    translateToPortuguese(request.text, { context: request.context, after: request.after })
+    translateToPortuguese(request.text, {
+      context: request.context,
+      before: request.before,
+      after: request.after,
+    })
       .then((value) => {
         if (!active) return
         if (request.origin !== 'vocabulary') {
@@ -52,16 +57,24 @@ export function useTextLookup() {
 
   function lookup(
     text: string,
-    options?: { saved?: boolean; entryId?: string | null; context?: string | null; after?: string | null },
+    options?: {
+      saved?: boolean
+      entryId?: string | null
+      context?: string | null
+      before?: string | null
+      after?: string | null
+    },
   ) {
     const normalized = text.replace(/\s+/g, ' ').trim()
     if (!normalized) return
     const context = options?.context?.replace(/\s+/g, ' ').trim() || undefined
+    const before = options?.before?.replace(/\s+/g, ' ').trim() || undefined
     const after = options?.after?.replace(/\s+/g, ' ').trim() || undefined
     if (
       request?.text === normalized &&
       request.origin === 'selection' &&
       request.context === context &&
+      request.before === before &&
       request.after === after &&
       status !== 'error' &&
       Boolean(options?.saved) === saved &&
@@ -74,6 +87,7 @@ export function useTextLookup() {
       origin: 'selection',
       entryId: options?.entryId ?? undefined,
       context,
+      before,
       after,
     })
     setStatus('loading')
@@ -87,12 +101,13 @@ export function useTextLookup() {
 
   function openSaved(
     entry: VocabularyRecord,
-    options?: { context?: string | null; after?: string | null },
+    options?: { context?: string | null; before?: string | null; after?: string | null },
   ) {
     const context =
       options?.context?.replace(/\s+/g, ' ').trim() ||
       entry.context?.replace(/\s+/g, ' ').trim() ||
       undefined
+    const before = options?.before?.replace(/\s+/g, ' ').trim() || undefined
     const after =
       options?.after?.replace(/\s+/g, ' ').trim() || entry.contextAfter?.replace(/\s+/g, ' ').trim() || undefined
     const useContext = Boolean(context && shouldUseSentenceContext(entry.source))
@@ -102,6 +117,7 @@ export function useTextLookup() {
       origin: 'vocabulary',
       entryId: entry.id,
       context: useContext ? context : undefined,
+      before,
       after,
     })
     setTranslation(entry.translation)
@@ -111,7 +127,7 @@ export function useTextLookup() {
     setSaved(true)
     setEntryId(entry.id)
 
-    if (useContext || after) {
+    if (useContext || before || after) {
       // Keep the saved translation visible while refreshing the sentence around it.
       setStatus('loading')
     } else {
@@ -150,6 +166,9 @@ export function useTextLookup() {
     },
     replaceTranslation: (translation: string) => {
       setTranslation(translation)
+    },
+    replaceSentence: (sentence: string) => {
+      setSentenceTranslation(sentence)
     },
     lookup,
     openSaved,

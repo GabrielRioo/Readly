@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { RefObject } from 'react'
+import { readerScrollRatio } from '../../../utils/readerDom.ts'
 
 const DEFAULT_WPM = 180
 const MIN_WPM = 70
@@ -14,12 +15,12 @@ export function useRemainingChapter(scrollerRef: RefObject<HTMLElement | null>, 
     if (!scroller) return
     const words = countWords(text)
     let wpm = DEFAULT_WPM
-    let lastRatio = scrollRatio(scroller)
+    let lastRatio = readerScrollRatio(scroller)
     let lastAt = performance.now()
     let shown = ''
 
     const publish = () => {
-      const ratio = scrollRatio(scroller)
+      const ratio = readerScrollRatio(scroller)
       const now = performance.now()
       const elapsed = now - lastAt
       const advancedWords = (ratio - lastRatio) * words
@@ -49,12 +50,6 @@ function countWords(text: string): number {
   const trimmed = text.trim()
   if (!trimmed) return 0
   return trimmed.split(/\s+/).length
-}
-
-function scrollRatio(scroller: HTMLElement): number {
-  const max = scroller.scrollHeight - scroller.clientHeight
-  if (max <= 0) return 1
-  return Math.min(1, Math.max(0, scroller.scrollTop / max))
 }
 
 function remainingLabel(words: number, ratio: number, wpm: number): string | null {
