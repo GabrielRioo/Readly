@@ -109,7 +109,24 @@ function wordBoundsAtPoint(
 
   const word = text.slice(start, end)
   if (!/[A-Za-z]/.test(word)) return null
+  if (!pointIsOnWord(position.node, start, end, x, y)) return null
   return { node: position.node, start, end, word }
+}
+
+/** The caret API snaps to the nearest glyph, including from the page margin. */
+const WORD_HIT_PAD = 2
+
+function pointIsOnWord(node: Text, start: number, end: number, x: number, y: number): boolean {
+  const range = document.createRange()
+  range.setStart(node, start)
+  range.setEnd(node, end)
+  for (const rect of range.getClientRects()) {
+    if (rect.width <= 0 || rect.height <= 0) continue
+    const onX = x >= rect.left - WORD_HIT_PAD && x <= rect.right + WORD_HIT_PAD
+    const onY = y >= rect.top - WORD_HIT_PAD && y <= rect.bottom + WORD_HIT_PAD
+    if (onX && onY) return true
+  }
+  return false
 }
 
 function caretAtPoint(x: number, y: number): { node: Node; offset: number } | null {
