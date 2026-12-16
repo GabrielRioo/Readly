@@ -29,6 +29,7 @@ import {
   getLookupMarkLocation,
   getLookupMarkRect,
   getVocabularyMarkRect,
+  highlightRangeIn,
   highlightSelectionIn,
   promoteLookupToBookmark,
   readerPlainText,
@@ -43,10 +44,11 @@ import {
   vocabularyIdFromTarget,
 } from '../../utils/readerDom.ts'
 import { alignNormalizedToRaw, rawSpanFromNormalized } from '../../utils/speechAlign.ts'
-import { errorMessage, formatPercent } from '../../utils/text.ts'
+import { errorMessage, formatPercent, wordRangeAtPoint } from '../../utils/text.ts'
 import { AudioBar } from './components/AudioBar.tsx'
 import { PageRibbonBookmark } from './components/PageRibbonBookmark.tsx'
 import { usePageTurnEdges } from './hooks/usePageTurnEdges.ts'
+import { usePenHoverLookup } from './hooks/usePenHoverLookup.ts'
 import { PageTranslationView } from './components/PageTranslationView.tsx'
 import { SelectionPreview } from './components/SelectionPreview.tsx'
 import { ReaderBody } from './components/ReaderBody.tsx'
@@ -171,31 +173,54 @@ export function ReaderPage() {
     navigate(location.pathname, { replace: true, state: null })
   }, [location.pathname, location.state, navigate])
 
+  function openLookup(text: string) {
+    const body = bodyRef.current
+    const book = reader.book
+    const window = selectionWindow(body, text)
+    refreshLookupAnchor()
+    if (!book) {
+      lookup.lookup(text, window)
+      return
+    }
+    const fromMark = body ? getLookupMarkLocation(body) : null
+    const location = fromMark
+      ? { sectionIndex: reader.section?.index ?? 0, startOffset: fromMark.startOffset, length: fromMark.length }
+      : undefined
+    void findVocabularyEntryForSelection(book.id, text, location).then((entry) => {
+      if (entry) lookup.lookup(text, { saved: true, entryId: entry.id, ...window })
+      else lookup.lookup(text, window)
+    })
+  }
+
   useTextGestures(scrollerRef, reader.status === 'ready', {
     onSelection: (text) => {
-      if (ignoreSelectionRef.current) {
+      if (ignoreSelectionRef.current) return
+      const body = bodyRef.current
+      if (body) highlightSelectionIn(body)
+      openLookup(text)
+    },
+  })
+
+  usePenHoverLookup(
+    bodyRef,
+    reader.status === 'ready' && pageTranslation.shownMode === 'off',
+    (word, x, y) => {
+      const body = bodyRef.current
+      if (!body) return
+      if (lookup.request?.text.toLowerCase() === word.toLowerCase()) return
+      const range = wordRangeAtPoint(x, y, body)
+      if (!range || range.toString() !== word) return
+      ignoreSelectionRef.current = true
+      window.setTimeout(() => {
+        ignoreSelectionRef.current = false
+      }, 700)
+      if (!highlightRangeIn(body, range)) {
         ignoreSelectionRef.current = false
         return
       }
-      const body = bodyRef.current
-      const book = reader.book
-      if (body) highlightSelectionIn(body)
-      const window = selectionWindow(body, text)
-      refreshLookupAnchor()
-      if (!book) {
-        lookup.lookup(text, window)
-        return
-      }
-      const fromMark = body ? getLookupMarkLocation(body) : null
-      const location = fromMark
-        ? { sectionIndex: reader.section?.index ?? 0, startOffset: fromMark.startOffset, length: fromMark.length }
-        : undefined
-      void findVocabularyEntryForSelection(book.id, text, location).then((entry) => {
-        if (entry) lookup.lookup(text, { saved: true, entryId: entry.id, ...window })
-        else lookup.lookup(text, window)
-      })
+      openLookup(word)
     },
-  })
+  )
 
   useEffect(() => {
     if (!lookup.request) {

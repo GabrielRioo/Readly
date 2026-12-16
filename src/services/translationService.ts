@@ -261,6 +261,7 @@ async function requestContextualTranslation(
     marked,
     phraseResult.translation,
     gloss,
+    phraseResult.senses,
   )
   const pool = [...phraseResult.alternatives]
   if (gloss && fitsSelection(gloss, phrase)) pool.push(gloss)
@@ -356,14 +357,19 @@ async function markedPhraseInContext(
   return extractMarkedTranslation(raw.translation)
 }
 
-/** The popup shows only the selection. A longer leftover from the sentence is not the gloss. */
+/** The popup shows only the selection. A one-word lookup must not come back as a sentence fragment. */
 function fitsSelection(candidate: string, source: string): boolean {
   const sourceWords = source.split(/\s+/).filter(Boolean).length
   const words = candidate.split(/\s+/).filter(Boolean)
   if (sourceWords === 0 || words.length === 0) return false
-  if (words.length > Math.max(4, sourceWords * 2 + 1)) return false
   const content = contentStems(candidate).size
-  const allowance = sourceWords === 1 ? sourceWords + 1 : sourceWords
+  if (sourceWords === 1) {
+    if (words.length > 2) return false
+    if (words.length === 1) return true
+    return content === 1
+  }
+  if (words.length > Math.max(4, sourceWords * 2 + 1)) return false
+  const allowance = sourceWords
   return content > 0 && content <= allowance
 }
 
@@ -373,23 +379,40 @@ function choosePhraseTranslation(
   marked: string | null,
   plain: string,
   gloss: string | null,
+  senses: string[],
 ): string {
   const sentenceStems = contentStems(sentence)
   const markedOk = marked && fitsSelection(marked, phrase) ? marked : null
   const plainOk = fitsSelection(plain, phrase) ? plain : null
   const glossOk = gloss && fitsSelection(gloss, phrase) ? gloss : null
+  const senseOk =
+    senses.find((sense) => fitsSelection(sense, phrase) && overlapScore(sense, sentenceStems) > 0) ?? null
   const hits = (value: string | null) => Boolean(value && overlapScore(value, sentenceStems) > 0)
+  const sourceWords = phrase.split(/\s+/).filter(Boolean).length
+
+  if (sourceWords === 1) {
+    const ranked = [glossOk, senseOk, markedOk, plainOk]
+      .filter((item): item is string => Boolean(item && hits(item)))
+      .sort((a, b) => a.split(/\s+/).length - b.split(/\s+/).length || a.length - b.length)
+    if (ranked[0]) return ranked[0]
+  }
 
   if (glossOk && hits(glossOk)) return glossOk
+  if (senseOk && hits(senseOk)) return senseOk
   if (markedOk && hits(markedOk)) return markedOk
 
   const contextual = [plainOk]
     .filter((item): item is string => Boolean(item && hits(item)))
     .sort((a, b) => a.split(/\s+/).length - b.split(/\s+/).length)
   if (contextual[0]) return contextual[0]
+  if (sourceWords === 1) {
+    const short = [glossOk, senseOk, plainOk, markedOk].find((item): item is string => Boolean(item))
+    if (short) return short
+  }
   if (markedOk) return markedOk
   if (plainOk) return plainOk
-  return marked || plain
+  const firstPlain = plain.split(/\s+/).filter(Boolean)[0]
+  return sourceWords === 1 && firstPlain ? firstPlain : marked || plain
 }
 
 const googleMemo = new Map<string, Promise<GoogleReading>>()
@@ -583,8 +606,8 @@ function cacheKey(text: string, context?: string, before?: string, after?: strin
   const base = text.toLowerCase()
   const lead = before ? `|bef:${before.toLowerCase()}` : ''
   const tail = after ? `|aft3:${after.toLowerCase()}` : ''
-  if (!context) return `gtx5:${base}${lead}${tail}`
-  return `${base}|ctx7:${context.toLowerCase()}${lead}${tail}`
+  if (!context) return `gtx6:${base}${lead}${tail}`
+  return `${base}|ctx8:${context.toLowerCase()}${lead}${tail}`
 }
 
 function pushOption(
@@ -706,8 +729,11 @@ function glossFromDifference(full: string, reduced: string): string | null {
   flush()
   if (!best) return null
 
-  const gloss = trimGlue(best)
-  if (gloss.length === 0 || gloss.length > 6) return null
+  const gloss = trimGlue(best).filter((word) => {
+    const value = stem(word)
+    return value.length >= 4 && !reducedStems.has(value)
+  })
+  if (gloss.length === 0 || gloss.length > 2) return null
   return gloss.join(' ')
 }
 
@@ -751,13 +777,14 @@ function overlapScore(candidate: string, stems: Set<string>): number {
 }
 
 function stem(word: string): string {
-  const letters = word
+  let letters = word
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z]/g, '')
+  if (letters.length > 4 && letters.endsWith('s')) letters = letters.slice(0, -1)
   if (letters.length <= 4) return letters
-  return letters.slice(0, 5)
+  return letters.slice(0, 4)
 }
 
 function sameMeaning(a: string, b: string): boolean {

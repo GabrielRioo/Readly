@@ -70,8 +70,28 @@ export function selectedTextWithin(root: HTMLElement): string {
 const WORD_CHAR = /[A-Za-z\u00C0-\u024F'’-]/
 
 export function wordAtPoint(x: number, y: number, root: HTMLElement): string | null {
+  const bounds = wordBoundsAtPoint(x, y, root)
+  if (!bounds) return null
+  return bounds.word
+}
+
+export function wordRangeAtPoint(x: number, y: number, root: HTMLElement): Range | null {
+  const bounds = wordBoundsAtPoint(x, y, root)
+  if (!bounds) return null
+  const range = document.createRange()
+  range.setStart(bounds.node, bounds.start)
+  range.setEnd(bounds.node, bounds.end)
+  return range
+}
+
+function wordBoundsAtPoint(
+  x: number,
+  y: number,
+  root: HTMLElement,
+): { node: Text; start: number; end: number; word: string } | null {
   const position = caretAtPoint(x, y)
   if (!position || !root.contains(position.node) || position.node.nodeType !== Node.TEXT_NODE) return null
+  if (!(position.node instanceof Text)) return null
 
   const text = position.node.textContent ?? ''
   let start = position.offset
@@ -84,10 +104,12 @@ export function wordAtPoint(x: number, y: number, root: HTMLElement): string | n
 
   while (start > 0 && WORD_CHAR.test(text[start - 1] ?? '')) start -= 1
   while (end < text.length && WORD_CHAR.test(text[end] ?? '')) end += 1
+  while (start < end && !/[A-Za-z]/.test(text[start] ?? '')) start += 1
+  while (end > start && !/[A-Za-z]/.test(text[end - 1] ?? '')) end -= 1
 
-  const word = text.slice(start, end).replace(/^['’-]+|['’-]+$/g, '')
+  const word = text.slice(start, end)
   if (!/[A-Za-z]/.test(word)) return null
-  return word
+  return { node: position.node, start, end, word }
 }
 
 function caretAtPoint(x: number, y: number): { node: Node; offset: number } | null {

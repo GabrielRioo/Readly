@@ -66,6 +66,7 @@ export function useVocabulary() {
 
   return {
     entries: visible,
+    allEntries: entries,
     bookIds,
     status,
     query,

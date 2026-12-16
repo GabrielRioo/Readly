@@ -1,10 +1,11 @@
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined'
 import VolumeUpOutlinedIcon from '@mui/icons-material/VolumeUpOutlined'
-import { Alert, Box, CircularProgress, IconButton, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, CircularProgress, IconButton, TextField, Typography } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import { usePreferences } from '../../hooks/usePreferences.ts'
 import { useSpeech } from '../../hooks/useSpeech.ts'
 import type { ReaderNavigationState } from '../../types/readerNavigation.ts'
+import { downloadVocabulary } from './exportVocabulary.ts'
 import { useVocabulary } from './hooks/useVocabulary.ts'
 
 export function VocabularyPage() {
@@ -15,20 +16,33 @@ export function VocabularyPage() {
 
   return (
     <Box sx={{ px: 2, pt: 'calc(20px + env(safe-area-inset-top))', pb: 3 }}>
-      <Typography
-        component="h1"
-        sx={{
-          mb: 0.5,
-          fontFamily: '"Literata Variable", Palatino, serif',
-          fontWeight: 650,
-          fontSize: '2rem',
-          letterSpacing: '-0.03em',
-        }}
-      >
-        Vocabulário
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, mb: 0.5 }}>
+        <Typography
+          component="h1"
+          sx={{
+            flex: 1,
+            fontFamily: '"Literata Variable", Palatino, serif',
+            fontWeight: 650,
+            fontSize: '2rem',
+            letterSpacing: '-0.03em',
+          }}
+        >
+          Vocabulário
+        </Typography>
+        {vocabulary.status === 'ready' && !vocabulary.isEmpty && (
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={() => downloadVocabulary(vocabulary.allEntries)}
+            sx={{ mt: 1, flexShrink: 0 }}
+          >
+            Exportar
+          </Button>
+        )}
+      </Box>
       <Typography color="text.secondary" sx={{ mb: 2, lineHeight: 1.55 }}>
-        Palavras e frases que você salvou enquanto lia. Toque para abrir o trecho no livro.
+        Palavras e frases que você salvou enquanto lia. Toque para abrir o trecho no livro. Exportar gera um
+        txt só com a palavra e a tradução, sem a frase do livro.
       </Typography>
 
       {vocabulary.status === 'loading' && (

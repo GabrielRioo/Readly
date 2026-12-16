@@ -16,11 +16,14 @@ export interface VocabularyMarkInput {
 }
 
 export function highlightSelectionIn(root: HTMLElement): boolean {
-  clearLookupHighlight(root)
   const selection = window.getSelection()
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return false
-
   const range = selection.getRangeAt(0)
+  return highlightRangeIn(root, range)
+}
+
+export function highlightRangeIn(root: HTMLElement, range: Range): boolean {
+  clearLookupHighlight(root)
   if (!root.contains(range.commonAncestorContainer)) return false
 
   const marks = wrapRangeInPlace(range, () => {
@@ -30,7 +33,7 @@ export function highlightSelectionIn(root: HTMLElement): boolean {
     return mark
   })
 
-  selection.removeAllRanges()
+  window.getSelection()?.removeAllRanges()
   return marks.length > 0
 }
 
