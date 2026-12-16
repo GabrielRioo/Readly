@@ -70,8 +70,8 @@ export async function translateToPortuguese(
 
   const result =
     context && shouldUseSentenceContext(text)
-      ? await requestContextualTranslation(text, context, before, after)
-      : await requestPlainTranslation(text, before, after)
+      ? await requestContextualTranslation(text, context, before)
+      : await requestPlainTranslation(text, before)
 
   if (!options?.fresh) {
     await db.translations.put({
@@ -120,7 +120,7 @@ export async function recheckTranslation(input: {
   for (const meaning of result.meanings) pushOption(options, 'gloss', meaning, current)
 
   const sentenceSource = input.context && shouldUseSentenceContext(input.text) ? input.context : input.text
-  const clarified = usableClarification(sentenceSource, input.before, input.after)
+  const clarified = usableClarification(sentenceSource, input.before)
   const [sentenceGoogle, wordGoogle] = await Promise.all([
     fetchGoogle(clarified),
     fetchGoogle(input.text.replace(/\s+/g, ' ').trim()),
@@ -236,33 +236,25 @@ async function requestContextualTranslation(
   phrase: string,
   sentence: string,
   before?: string,
-  after?: string,
 ): Promise<TranslationResult> {
-  const full = usableClarification(sentence, before, after)
-  const reducedRaw = sentenceLeavingPhrase(sentence, phrase)
-  const reduced = reducedRaw ? usableClarification(reducedRaw, before, after) : null
-  const [sentenceResult, reducedResult, phraseResult, marked] = await Promise.all([
+  const full = usableClarification(sentence, before)
+  const [sentenceResult, phraseResult, marked] = await Promise.all([
     translatePassage(full),
-    reduced ? translatePassage(reduced) : Promise.resolve(null),
     fetchGoogle(phrase),
     markedPhraseInContext(phrase, full),
   ])
 
-  const gloss = reducedResult
-    ? glossFromDifference(
-        sentenceResult.translation,
-        reducedResult.translation,
-        phraseRatio(sentence, phrase),
-      )
-    : null
-  const primary = choosePhraseTranslation(
-    phrase,
-    sentenceResult.translation,
-    marked,
-    phraseResult.translation,
-    gloss,
-    phraseResult.senses,
+  const wordMeanings = uniqueMeanings(
+    [phraseResult.translation, ...phraseResult.senses].filter((item) => fitsSelection(item, phrase)),
   )
+  const plainSentence = sentenceResult.translation
+  const markedInPlain = Boolean(
+    marked && plainSentence.toLowerCase().includes(marked.gloss.toLowerCase()),
+  )
+  const surface = surfaceForm(plainSentence, wordMeanings, phraseRatio(sentence, phrase))
+  const primary =
+    (markedInPlain ? marked?.gloss : null) || marked?.gloss || surface || wordMeanings[0] || phraseResult.translation
+  const sentenceTranslation = marked && !markedInPlain && primary === marked.gloss ? marked.sentence : plainSentence
   const meanings = collectAlternatives(
     [...phraseResult.senses, ...phraseResult.alternatives],
     primary,
@@ -271,16 +263,12 @@ async function requestContextualTranslation(
   return {
     translation: primary,
     meanings,
-    sentenceTranslation: sentenceResult.translation || undefined,
+    sentenceTranslation: sentenceTranslation || undefined,
   }
 }
 
-async function requestPlainTranslation(
-  text: string,
-  before?: string,
-  after?: string,
-): Promise<TranslationResult> {
-  const source = usableClarification(text, before, after)
+async function requestPlainTranslation(text: string, before?: string): Promise<TranslationResult> {
+  const source = usableClarification(text, before)
   const result = await fetchGoogle(source)
   if (!shouldUseSentenceContext(text)) {
     return { translation: result.translation, meanings: [] }
@@ -300,13 +288,15 @@ async function translatePassage(text: string): Promise<{ translation: string; al
 async function markedPhraseInContext(
   phrase: string,
   sentence: string,
-  after?: string,
-): Promise<string | null> {
+): Promise<{ gloss: string; sentence: string } | null> {
   const marked = markPhraseInSentence(phrase, sentence)
   if (!marked) return null
-  const query = after ? `${marked.query} ${after}` : marked.query
-  const raw = await fetchGoogle(query.length > MAX_CHARS ? marked.query : query)
-  return extractMarkedTranslation(raw.translation)
+  const raw = await fetchGoogle(marked.query)
+  const gloss = extractMarkedTranslation(raw.translation)
+  if (!gloss || !isAlignedGloss(gloss, phrase)) return null
+  const translatedSentence = stripMarks(raw.translation)
+  if (!translatedSentence.toLowerCase().includes(gloss.toLowerCase())) return null
+  return { gloss, sentence: translatedSentence }
 }
 
 /** The popup shows only the selection. A one-word lookup must not come back as a sentence fragment. */
@@ -325,30 +315,45 @@ function fitsSelection(candidate: string, source: string): boolean {
   return content > 0 && content <= allowance
 }
 
-function choosePhraseTranslation(
-  phrase: string,
-  sentence: string,
-  marked: string | null,
-  plain: string,
-  gloss: string | null,
-  senses: string[],
-): string {
-  const sentenceStems = contentStems(sentence)
-  const wordMeanings = uniqueMeanings([plain, ...senses].filter((item) => fitsSelection(item, phrase)))
-  const markedOk =
-    marked && fitsSelection(marked, phrase) && agreesWithWord(marked, wordMeanings) ? marked : null
-  const inSentence = (value: string) => overlapScore(value, sentenceStems) > 0
+/** Google's bracketed span is the form it used for this word. Keep it short. */
+function isAlignedGloss(gloss: string, phrase: string): boolean {
+  const words = gloss.split(/\s+/).filter(Boolean)
+  if (words.length === 0 || words.length > 4 || gloss.length > 48) return false
+  if (sameMeaning(gloss, phrase)) return false
+  return /\p{L}/u.test(gloss)
+}
 
-  const anchored = uniqueMeanings([...wordMeanings, markedOk ?? ''].filter(Boolean)).filter(inSentence)
-  if (anchored.length > 0) {
-    anchored.sort(
-      (a, b) => overlapScore(b, sentenceStems) - overlapScore(a, sentenceStems) || wordCount(a) - wordCount(b),
-    )
-    return anchored[0] ?? plain
+function stripMarks(value: string): string {
+  return value
+    .replace(/⟦\s*([\s\S]*?)\s*⟧|\[\s*([\s\S]*?)\s*\]|«\s*([\s\S]*?)\s*»/g, (_all, a, b, c) => a || b || c || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Inflected word inside the sentence translation ("enrolar" → "enrolei"),
+ * the one whose stem belongs to this English word.
+ */
+function surfaceForm(sentence: string, meanings: string[], ratio: number): string | null {
+  const meaningStems = new Set<string>()
+  for (const meaning of meanings) {
+    for (const value of contentStems(meaning)) meaningStems.add(value)
   }
+  if (meaningStems.size === 0) return null
 
-  if (gloss && fitsSelection(gloss, phrase) && inSentence(gloss)) return gloss
-  return wordMeanings[0] || markedOk || plain
+  const words = sentence.replace(/[“”".,;:!?…]+/g, ' ').split(/\s+/).filter(Boolean)
+  const hits = words.flatMap((word, index) => {
+    const value = stem(word)
+    return value.length >= 4 && meaningStems.has(value) ? [{ word, index }] : []
+  })
+  if (hits.length === 0) return null
+  const target = ratio * Math.max(words.length - 1, 1)
+  const chosen = hits.reduce((best, hit) =>
+    Math.abs(hit.index - target) < Math.abs(best.index - target) ? hit : best,
+  )
+  const previous = words[chosen.index - 1] ?? ''
+  if (isModifier(previous)) return `${previous.toLowerCase()} ${chosen.word}`
+  return chosen.word
 }
 
 function uniqueMeanings(values: string[]): string[] {
@@ -361,21 +366,6 @@ function uniqueMeanings(values: string[]): string[] {
   return unique
 }
 
-function agreesWithWord(candidate: string, meanings: string[]): boolean {
-  return meanings.some((meaning) => shareStem(candidate, meaning))
-}
-
-function shareStem(a: string, b: string): boolean {
-  const left = contentStems(a)
-  for (const value of contentStems(b)) {
-    if (left.has(value)) return true
-  }
-  return false
-}
-
-function wordCount(value: string): number {
-  return value.split(/\s+/).filter(Boolean).length
-}
 
 const googleMemo = new Map<string, Promise<GoogleReading>>()
 
@@ -568,8 +558,8 @@ function cacheKey(text: string, context?: string, before?: string, after?: strin
   const base = text.toLowerCase()
   const lead = before ? `|bef:${before.toLowerCase()}` : ''
   const tail = after ? `|aft3:${after.toLowerCase()}` : ''
-  if (!context) return `gtx7:${base}${lead}${tail}`
-  return `${base}|ctx9:${context.toLowerCase()}${lead}${tail}`
+  if (!context) return `gtx8:${base}${lead}${tail}`
+  return `${base}|ctx10:${context.toLowerCase()}${lead}${tail}`
 }
 
 function pushOption(
@@ -591,16 +581,17 @@ const FUNCTION_WORD =
   /^(the|a|an|of|in|on|at|to|for|and|or|but|with|from|by|as|into|over|after|before|about|one|two|three|four|five|six|her|his|its|their|our|my|your|this|that|these|those|some|any|each|both|few|many|other|another|same|such|no|not|very|too|also|just|than|then|there|here|when|where|which|who|whom|whose|what|how|all|per)$/i
 
 /**
- * Google translates a bare repeated noun on its own ("ball" → "baile") even when the
- * previous sentence already said "glass balls". Copy that adjective into the query only.
+ * A bare noun ("ball") is translated on its own ("baile") when the previous sentence
+ * already named it ("glass balls"). Copy that adjective only. The next sentence is
+ * never copied: "hands reached" would otherwise be glued onto "I reached".
  */
-function usableClarification(sentence: string, before?: string, after?: string): string {
-  const clarified = clarifyWithNearbyModifiers(sentence, before, after)
+function usableClarification(sentence: string, before?: string): string {
+  const clarified = clarifyWithNearbyModifiers(sentence, before)
   return clarified.length <= MAX_CHARS ? clarified : sentence
 }
 
-function clarifyWithNearbyModifiers(sentence: string, before?: string, after?: string): string {
-  if (!before && !after) return sentence
+function clarifyWithNearbyModifiers(sentence: string, before?: string): string {
+  if (!before) return sentence
 
   let result = sentence
   const seen = new Set<string>()
@@ -608,9 +599,9 @@ function clarifyWithNearbyModifiers(sentence: string, before?: string, after?: s
   for (const token of tokens) {
     const lemma = singularize(token)
     if (lemma.length < 4 || FUNCTION_WORD.test(token) || seen.has(lemma)) continue
+    if (!occursAsNoun(sentence, token)) continue
     seen.add(lemma)
-    const modifier =
-      (before && nearbyModifier(before, lemma)) || (after && nearbyModifier(after, lemma)) || null
+    const modifier = nearbyModifier(before, lemma)
     if (!modifier) continue
     const nounPattern = new RegExp(`\\b(${escapeRegExp(lemma)}(?:es|s)?)\\b`, 'ig')
     result = result.replace(nounPattern, (full: string, _noun: string, offset: number, source: string) => {
@@ -642,40 +633,15 @@ function singularize(word: string): string {
   return lower
 }
 
-/**
- * The Portuguese word that shows up only while the selection is in the sentence,
- * chosen near the same position as the English word.
- */
-function glossFromDifference(full: string, reduced: string, ratio: number): string | null {
-  const fullWords = full
-    .replace(/[“”".,;:!?…]+/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-  const reducedStems = contentStems(reduced)
-  const candidates: { index: number; word: string }[] = []
-  fullWords.forEach((word, index) => {
-    if (isModifier(word)) return
-    const value = stem(word)
-    if (value.length < 4 || reducedStems.has(value)) return
-    candidates.push({ index, word })
-  })
-  const chosen = closestCandidate(candidates, ratio, fullWords.length)
-  if (!chosen) return null
-  const previous = fullWords[chosen.index - 1] ?? ''
-  if (isModifier(previous)) return `${previous.toLowerCase()} ${chosen.word}`
-  return chosen.word
-}
-
-function closestCandidate(
-  candidates: { index: number; word: string }[],
-  ratio: number,
-  length: number,
-): { index: number; word: string } | null {
-  if (candidates.length === 0) return null
-  const target = ratio * Math.max(length - 1, 1)
-  return candidates.reduce((best, candidate) =>
-    Math.abs(candidate.index - target) < Math.abs(best.index - target) ? candidate : best,
+/** Plural nouns and "the/her … ball", not verbs such as "I reached". */
+function occursAsNoun(sentence: string, token: string): boolean {
+  const lower = token.toLowerCase()
+  if (lower.endsWith('s') && singularize(token) !== lower) return true
+  const pattern = new RegExp(
+    `\\b(?:the|a|an|this|that|these|those|my|your|his|her|its|our|their|some|any|each|every|both|another|either|neither|[A-Za-z]+['’]s)\\s+(?:[A-Za-z'’-]+\\s+){0,2}${escapeRegExp(token)}\\b`,
+    'i',
   )
+  return pattern.test(sentence)
 }
 
 function phraseRatio(sentence: string, phrase: string): number {
@@ -688,21 +654,6 @@ function isModifier(word: string): boolean {
   return /^(sem|não|nao|nem|mais|menos)$/i.test(word)
 }
 
-function sentenceLeavingPhrase(sentence: string, phrase: string): string | null {
-  const escaped = escapeRegExp(phrase).replace(/\s+/g, '\\s+')
-  const pattern = new RegExp(`(^|[^A-Za-z\\u00C0-\\u024F])(${escaped})(?=[^A-Za-z\\u00C0-\\u024F]|$)`, 'i')
-  if (!pattern.test(sentence)) return null
-  const removed = sentence
-    .replace(pattern, '$1 ')
-    .replace(/\s+([,.;!?…])/g, '$1')
-    .replace(/\b(and|or|but)\s*([.!?…])/gi, '$2')
-    .replace(/\s+/g, ' ')
-    .trim()
-  if (!removed || sameMeaning(removed, sentence)) return null
-  if (removed.split(/\s+/).length < 2) return null
-  return removed
-}
-
 function contentStems(text: string): Set<string> {
   const stems = new Set<string>()
   for (const word of text.split(/\s+/)) {
@@ -711,14 +662,6 @@ function contentStems(text: string): Set<string> {
     if (value.length >= 4) stems.add(value)
   }
   return stems
-}
-
-function overlapScore(candidate: string, stems: Set<string>): number {
-  let score = 0
-  for (const value of contentStems(candidate)) {
-    if (stems.has(value)) score += 1
-  }
-  return score
 }
 
 function stem(word: string): string {
