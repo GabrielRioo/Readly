@@ -242,18 +242,18 @@ async function requestContextualTranslation(
   const reducedRaw = sentenceLeavingPhrase(sentence, phrase)
   const reduced = reducedRaw ? usableClarification(reducedRaw, before, after) : null
   const [sentenceResult, reducedResult, phraseResult, marked] = await Promise.all([
-    after ? translateWithFollower(full, after) : translatePassage(full),
-    reduced
-      ? after
-        ? translateWithFollower(reduced, after)
-        : translatePassage(reduced)
-      : Promise.resolve(null),
+    translatePassage(full),
+    reduced ? translatePassage(reduced) : Promise.resolve(null),
     fetchGoogle(phrase),
-    markedPhraseInContext(phrase, full, after),
+    markedPhraseInContext(phrase, full),
   ])
 
   const gloss = reducedResult
-    ? glossFromDifference(sentenceResult.translation, reducedResult.translation)
+    ? glossFromDifference(
+        sentenceResult.translation,
+        reducedResult.translation,
+        phraseRatio(sentence, phrase),
+      )
     : null
   const primary = choosePhraseTranslation(
     phrase,
@@ -263,16 +263,10 @@ async function requestContextualTranslation(
     gloss,
     phraseResult.senses,
   )
-  const pool = [...phraseResult.alternatives]
-  if (gloss && fitsSelection(gloss, phrase)) pool.push(gloss)
-  const contextualMeanings = collectAlternatives(pool, primary).filter((item) => fitsSelection(item, phrase))
-  const sentenceStems = contentStems(sentenceResult.translation)
-  const meanings =
-    sentenceStems.size === 0
-      ? contextualMeanings
-      : contextualMeanings.filter(
-          (item) => overlapScore(item, sentenceStems) > 0 || overlapScore(item, contentStems(primary)) > 0,
-        )
+  const meanings = collectAlternatives(
+    [...phraseResult.senses, ...phraseResult.alternatives],
+    primary,
+  ).filter((item) => fitsSelection(item, phrase))
 
   return {
     translation: primary,
@@ -287,14 +281,6 @@ async function requestPlainTranslation(
   after?: string,
 ): Promise<TranslationResult> {
   const source = usableClarification(text, before, after)
-  if (after) {
-    const window = await translateWithFollower(source, after)
-    return {
-      translation: window.translation,
-      meanings: collectAlternatives(window.alternatives, window.translation),
-    }
-  }
-
   const result = await fetchGoogle(source)
   if (!shouldUseSentenceContext(text)) {
     return { translation: result.translation, meanings: [] }
@@ -309,40 +295,6 @@ async function requestPlainTranslation(
 
 async function translatePassage(text: string): Promise<{ translation: string; alternatives: string[] }> {
   return fetchGoogle(text)
-}
-
-/** Translates `text` together with the next sentence, then keeps only `text`. */
-async function translateWithFollower(
-  text: string,
-  after: string,
-): Promise<{ translation: string; alternatives: string[] }> {
-  const window = `${text} ${after}`.replace(/\s+/g, ' ').trim()
-  if (window.length > MAX_CHARS) {
-    const plain = await fetchGoogle(text)
-    return { translation: plain.translation, alternatives: [] }
-  }
-
-  const [full, tail] = await Promise.all([fetchGoogle(window), fetchGoogle(after)])
-  const translation =
-    stripSuffixTranslation(full.translation, tail.translation) ??
-    (await markedWindowTranslation(text, after)) ??
-    (await fetchGoogle(text)).translation
-
-  const alternatives: string[] = []
-  for (const candidate of full.alternatives) {
-    const stripped = stripSuffixTranslation(candidate, tail.translation)
-    if (!stripped || sameMeaning(stripped, translation)) continue
-    if (alternatives.some((item) => sameMeaning(item, stripped))) continue
-    alternatives.push(stripped)
-  }
-  return { translation, alternatives }
-}
-
-async function markedWindowTranslation(sentence: string, after: string): Promise<string | null> {
-  const query = `${MARK_OPEN}${sentence}${MARK_CLOSE} ${after}`.replace(/\s+/g, ' ').trim()
-  if (query.length > MAX_CHARS) return null
-  const raw = await fetchGoogle(query)
-  return extractMarkedTranslation(raw.translation)
 }
 
 async function markedPhraseInContext(
@@ -382,37 +334,47 @@ function choosePhraseTranslation(
   senses: string[],
 ): string {
   const sentenceStems = contentStems(sentence)
-  const markedOk = marked && fitsSelection(marked, phrase) ? marked : null
-  const plainOk = fitsSelection(plain, phrase) ? plain : null
-  const glossOk = gloss && fitsSelection(gloss, phrase) ? gloss : null
-  const senseOk =
-    senses.find((sense) => fitsSelection(sense, phrase) && overlapScore(sense, sentenceStems) > 0) ?? null
-  const hits = (value: string | null) => Boolean(value && overlapScore(value, sentenceStems) > 0)
-  const sourceWords = phrase.split(/\s+/).filter(Boolean).length
+  const wordMeanings = uniqueMeanings([plain, ...senses].filter((item) => fitsSelection(item, phrase)))
+  const markedOk =
+    marked && fitsSelection(marked, phrase) && agreesWithWord(marked, wordMeanings) ? marked : null
+  const inSentence = (value: string) => overlapScore(value, sentenceStems) > 0
 
-  if (sourceWords === 1) {
-    const ranked = [glossOk, senseOk, markedOk, plainOk]
-      .filter((item): item is string => Boolean(item && hits(item)))
-      .sort((a, b) => a.split(/\s+/).length - b.split(/\s+/).length || a.length - b.length)
-    if (ranked[0]) return ranked[0]
+  const anchored = uniqueMeanings([...wordMeanings, markedOk ?? ''].filter(Boolean)).filter(inSentence)
+  if (anchored.length > 0) {
+    anchored.sort(
+      (a, b) => overlapScore(b, sentenceStems) - overlapScore(a, sentenceStems) || wordCount(a) - wordCount(b),
+    )
+    return anchored[0] ?? plain
   }
 
-  if (glossOk && hits(glossOk)) return glossOk
-  if (senseOk && hits(senseOk)) return senseOk
-  if (markedOk && hits(markedOk)) return markedOk
+  if (gloss && fitsSelection(gloss, phrase) && inSentence(gloss)) return gloss
+  return wordMeanings[0] || markedOk || plain
+}
 
-  const contextual = [plainOk]
-    .filter((item): item is string => Boolean(item && hits(item)))
-    .sort((a, b) => a.split(/\s+/).length - b.split(/\s+/).length)
-  if (contextual[0]) return contextual[0]
-  if (sourceWords === 1) {
-    const short = [glossOk, senseOk, plainOk, markedOk].find((item): item is string => Boolean(item))
-    if (short) return short
+function uniqueMeanings(values: string[]): string[] {
+  const unique: string[] = []
+  for (const value of values) {
+    const cleaned = value.replace(/\s+/g, ' ').trim()
+    if (!cleaned || unique.some((item) => sameMeaning(item, cleaned))) continue
+    unique.push(cleaned)
   }
-  if (markedOk) return markedOk
-  if (plainOk) return plainOk
-  const firstPlain = plain.split(/\s+/).filter(Boolean)[0]
-  return sourceWords === 1 && firstPlain ? firstPlain : marked || plain
+  return unique
+}
+
+function agreesWithWord(candidate: string, meanings: string[]): boolean {
+  return meanings.some((meaning) => shareStem(candidate, meaning))
+}
+
+function shareStem(a: string, b: string): boolean {
+  const left = contentStems(a)
+  for (const value of contentStems(b)) {
+    if (left.has(value)) return true
+  }
+  return false
+}
+
+function wordCount(value: string): number {
+  return value.split(/\s+/).filter(Boolean).length
 }
 
 const googleMemo = new Map<string, Promise<GoogleReading>>()
@@ -606,8 +568,8 @@ function cacheKey(text: string, context?: string, before?: string, after?: strin
   const base = text.toLowerCase()
   const lead = before ? `|bef:${before.toLowerCase()}` : ''
   const tail = after ? `|aft3:${after.toLowerCase()}` : ''
-  if (!context) return `gtx6:${base}${lead}${tail}`
-  return `${base}|ctx8:${context.toLowerCase()}${lead}${tail}`
+  if (!context) return `gtx7:${base}${lead}${tail}`
+  return `${base}|ctx9:${context.toLowerCase()}${lead}${tail}`
 }
 
 function pushOption(
@@ -680,68 +642,50 @@ function singularize(word: string): string {
   return lower
 }
 
-function stripSuffixTranslation(full: string, suffix: string): string | null {
-  const source = full.replace(/\s+/g, ' ').trim()
-  const tail = suffix.replace(/\s+/g, ' ').trim()
-  if (!source || !tail) return null
-  if (!source.toLowerCase().endsWith(tail.toLowerCase())) return null
-  const cut = source
-    .slice(0, source.length - tail.length)
-    .replace(/[\s.!?…,;:]+$/g, '')
-    .trim()
-  return cut.length >= 2 ? cut : null
-}
-
-const LEADING_GLUE = /^(e|ou|de|da|do|das|dos|a|o|as|os|um|uma|que|se|em|no|na|nos|nas)$/i
-
-/** Words that appear once the phrase is removed from the sentence — the sense in this passage. */
-function glossFromDifference(full: string, reduced: string): string | null {
+/**
+ * The Portuguese word that shows up only while the selection is in the sentence,
+ * chosen near the same position as the English word.
+ */
+function glossFromDifference(full: string, reduced: string, ratio: number): string | null {
   const fullWords = full
     .replace(/[“”".,;:!?…]+/g, ' ')
     .split(/\s+/)
     .filter(Boolean)
   const reducedStems = contentStems(reduced)
-  const kind = fullWords.map((word) => {
+  const candidates: { index: number; word: string }[] = []
+  fullWords.forEach((word, index) => {
+    if (isModifier(word)) return
     const value = stem(word)
-    if (value.length < 4) return 'short' as const
-    return reducedStems.has(value) ? ('shared' as const) : ('new' as const)
+    if (value.length < 4 || reducedStems.has(value)) return
+    candidates.push({ index, word })
   })
-
-  let best: string[] | null = null
-  let current: string[] = []
-  let hasNew = false
-  const flush = () => {
-    if (hasNew && current.length > 0 && current.length <= 6 && (!best || current.length < best.length)) {
-      best = [...current]
-    }
-    current = []
-    hasNew = false
-  }
-
-  for (let index = 0; index < fullWords.length; index += 1) {
-    if (kind[index] === 'shared') {
-      flush()
-      continue
-    }
-    current.push(fullWords[index] ?? '')
-    if (kind[index] === 'new') hasNew = true
-  }
-  flush()
-  if (!best) return null
-
-  const gloss = trimGlue(best).filter((word) => {
-    const value = stem(word)
-    return value.length >= 4 && !reducedStems.has(value)
-  })
-  if (gloss.length === 0 || gloss.length > 2) return null
-  return gloss.join(' ')
+  const chosen = closestCandidate(candidates, ratio, fullWords.length)
+  if (!chosen) return null
+  const previous = fullWords[chosen.index - 1] ?? ''
+  if (isModifier(previous)) return `${previous.toLowerCase()} ${chosen.word}`
+  return chosen.word
 }
 
-function trimGlue(words: string[]): string[] {
-  const copy = [...words]
-  while (copy.length > 0 && LEADING_GLUE.test(copy[0] ?? '')) copy.shift()
-  while (copy.length > 0 && LEADING_GLUE.test(copy[copy.length - 1] ?? '')) copy.pop()
-  return copy
+function closestCandidate(
+  candidates: { index: number; word: string }[],
+  ratio: number,
+  length: number,
+): { index: number; word: string } | null {
+  if (candidates.length === 0) return null
+  const target = ratio * Math.max(length - 1, 1)
+  return candidates.reduce((best, candidate) =>
+    Math.abs(candidate.index - target) < Math.abs(best.index - target) ? candidate : best,
+  )
+}
+
+function phraseRatio(sentence: string, phrase: string): number {
+  const at = sentence.toLowerCase().indexOf(phrase.toLowerCase())
+  if (at < 0 || sentence.length <= 1) return 0.5
+  return at / sentence.length
+}
+
+function isModifier(word: string): boolean {
+  return /^(sem|não|nao|nem|mais|menos)$/i.test(word)
 }
 
 function sentenceLeavingPhrase(sentence: string, phrase: string): string | null {
@@ -762,6 +706,7 @@ function sentenceLeavingPhrase(sentence: string, phrase: string): string | null 
 function contentStems(text: string): Set<string> {
   const stems = new Set<string>()
   for (const word of text.split(/\s+/)) {
+    if (isModifier(word)) continue
     const value = stem(word)
     if (value.length >= 4) stems.add(value)
   }
