@@ -193,10 +193,13 @@ export function ReaderPage() {
   }
 
   useTextGestures(scrollerRef, reader.status === 'ready', {
-    onSelection: (text) => {
+    onSelection: (text, range) => {
       if (ignoreSelectionRef.current) return
       const body = bodyRef.current
-      if (body) highlightSelectionIn(body)
+      if (body) {
+        if (range && body.contains(range.commonAncestorContainer)) highlightRangeIn(body, range)
+        else highlightSelectionIn(body)
+      }
       openLookup(text)
     },
   })

@@ -2,7 +2,45 @@ import { useEffect, useEffectEvent, type RefObject } from 'react'
 import { selectedTextWithin } from '../../../utils/text.ts'
 
 interface TextGestureHandlers {
-  onSelection: (text: string) => void
+  onSelection: (text: string, range?: Range) => void
+}
+
+const LINE_GAP_PX = 4
+
+/** The lower line replaced a selection that still started on the line above. */
+export function reconcileGestureRange(best: Range | null, next: Range): Range {
+  if (!best) return next.cloneRange()
+
+  let nextStartsLater = false
+  let nextEndsAfter = false
+  try {
+    nextStartsLater = best.compareBoundaryPoints(Range.START_TO_START, next) < 0
+    nextEndsAfter = best.compareBoundaryPoints(Range.END_TO_END, next) < 0
+  } catch {
+    return next.cloneRange()
+  }
+
+  const bestTop = firstLineTop(best)
+  const nextTop = firstLineTop(next)
+  const droppedToNextLine = bestTop !== null && nextTop !== null && nextTop > bestTop + LINE_GAP_PX
+  if (!nextStartsLater || !droppedToNextLine) return next.cloneRange()
+
+  if (nextEndsAfter) {
+    const merged = best.cloneRange()
+    merged.setEnd(next.endContainer, next.endOffset)
+    return merged
+  }
+
+  const previous = best.toString().replace(/\s+/g, ' ').trim()
+  const current = next.toString().replace(/\s+/g, ' ').trim()
+  if (current && previous.endsWith(current) && current.length < previous.length) return best
+  return next.cloneRange()
+}
+
+function firstLineTop(range: Range): number | null {
+  const rect = range.getClientRects()[0]
+  if (!rect || rect.height <= 0) return null
+  return rect.top
 }
 
 export function useTextGestures(
@@ -19,6 +57,7 @@ export function useTextGestures(
     let mouseDown = false
     let awaitingTouchRelease = false
     let lastSelectedText = ''
+    let bestRange: Range | null = null
     let publishTimer = 0
     const touchPointers = new Set<number>()
 
@@ -28,16 +67,28 @@ export function useTextGestures(
       target instanceof Node && root.contains(target)
 
     const rememberSelection = () => {
+      const selection = window.getSelection()
       const text = selectedTextWithin(root)
-      if (text) lastSelectedText = text
+      if (text && selection && selection.rangeCount > 0 && !selection.isCollapsed) {
+        const live = selection.getRangeAt(0)
+        if (root.contains(live.commonAncestorContainer)) {
+          bestRange = reconcileGestureRange(bestRange, live)
+          lastSelectedText = bestRange.toString().replace(/\s+/g, ' ').trim()
+        }
+      }
       return text
     }
 
     const publishCaptured = (preferred?: string) => {
-      const text = preferred || selectedTextWithin(root) || lastSelectedText
-      if (!text) return
+      const live = preferred || selectedTextWithin(root)
+      const kept = lastSelectedText
+      const keptRange = bestRange
+      const useKept = Boolean(kept && keptRange && kept.length > live.length)
+      const text = useKept ? kept : live || kept
       lastSelectedText = ''
-      onSelection(text)
+      bestRange = null
+      if (!text) return
+      onSelection(text, useKept ? keptRange ?? undefined : undefined)
     }
 
     const publishAfterRelease = () => {
@@ -57,11 +108,17 @@ export function useTextGestures(
       if (event.pointerType === 'mouse') {
         if (!eventInRoot(event.target)) return
         mouseDown = true
+        bestRange = null
+        lastSelectedText = ''
         clearPublish()
         return
       }
 
       if (event.pointerType === 'touch' || event.pointerType === 'pen') {
+        if (touchPointers.size === 0) {
+          bestRange = null
+          lastSelectedText = ''
+        }
         touchPointers.add(event.pointerId)
         awaitingTouchRelease = false
         clearPublish()
