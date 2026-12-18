@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, type RefObject } from 'react'
-import { selectedTextWithin } from '../../../utils/text.ts'
+import { selectedTextWithin, wordRangeAtPoint } from '../../../utils/text.ts'
 
 interface TextGestureHandlers {
   onSelection: (text: string, range?: Range) => void
@@ -43,6 +43,85 @@ function firstLineTop(range: Range): number | null {
   return rect.top
 }
 
+/**
+ * Android drops the word at the end of the line when the selection continues below.
+ * `startWord` is the word under the finger when the gesture began.
+ */
+export function extendSelectionWithStartWord(selection: Range, startWord: Range | null): Range {
+  if (!startWord) return selection.cloneRange()
+  const result = selection.cloneRange()
+  try {
+    const wordStartsBefore = boundaryIsBefore(
+      startWord.startContainer,
+      startWord.startOffset,
+      selection.startContainer,
+      selection.startOffset,
+    )
+    if (!wordStartsBefore) return result
+
+    const wordReachesSelection = boundaryIsBefore(
+      selection.startContainer,
+      selection.startOffset,
+      startWord.endContainer,
+      startWord.endOffset,
+    )
+    if (wordReachesSelection) {
+      result.setStart(startWord.startContainer, startWord.startOffset)
+      return result
+    }
+
+    const gap = document.createRange()
+    gap.setStart(startWord.endContainer, startWord.endOffset)
+    gap.setEnd(selection.startContainer, selection.startOffset)
+    if (!gapStaysOnStartLine(gap, startWord)) return result
+
+    const wordTop = firstLineTop(startWord)
+    const selectionTop = firstLineTop(selection)
+    if (wordTop === null || selectionTop === null || selectionTop <= wordTop + LINE_GAP_PX) return result
+    result.setStart(startWord.startContainer, startWord.startOffset)
+    return result
+  } catch {
+    return selection.cloneRange()
+  }
+}
+
+function boundaryIsBefore(nodeA: Node, offsetA: number, nodeB: Node, offsetB: number): boolean {
+  const left = document.createRange()
+  left.setStart(nodeA, offsetA)
+  left.collapse(true)
+  const right = document.createRange()
+  right.setStart(nodeB, offsetB)
+  right.collapse(true)
+  return left.compareBoundaryPoints(Range.START_TO_START, right) < 0
+}
+
+function gapStaysOnStartLine(gap: Range, startWord: Range): boolean {
+  if (/^[\s\u00a0]*$/.test(gap.toString())) return true
+  const wordTop = firstLineTop(startWord)
+  if (wordTop === null) return false
+  for (const rect of gap.getClientRects()) {
+    if (rect.width <= 0 || rect.height <= 0) continue
+    if (rect.top > wordTop + LINE_GAP_PX) return false
+  }
+  return true
+}
+
+function rangeText(range: Range | null): string {
+  if (!range) return ''
+  return range.toString().replace(/\s+/g, ' ').trim()
+}
+
+/** The last letters sit under the fingertip, just outside the glyph box. */
+function wordRangeAtGestureStart(x: number, y: number, root: HTMLElement): Range | null {
+  const direct = wordRangeAtPoint(x, y, root)
+  if (direct) return direct
+  for (const dx of [-10, -20, -32, 10]) {
+    const nearby = wordRangeAtPoint(x + dx, y, root)
+    if (nearby) return nearby
+  }
+  return null
+}
+
 export function useTextGestures(
   rootRef: RefObject<HTMLElement | null>,
   enabled: boolean,
@@ -58,6 +137,8 @@ export function useTextGestures(
     let awaitingTouchRelease = false
     let lastSelectedText = ''
     let bestRange: Range | null = null
+    let gestureWord: Range | null = null
+    let gestureActive = false
     let publishTimer = 0
     const touchPointers = new Set<number>()
 
@@ -72,23 +153,35 @@ export function useTextGestures(
       if (text && selection && selection.rangeCount > 0 && !selection.isCollapsed) {
         const live = selection.getRangeAt(0)
         if (root.contains(live.commonAncestorContainer)) {
-          bestRange = reconcileGestureRange(bestRange, live)
-          lastSelectedText = bestRange.toString().replace(/\s+/g, ' ').trim()
+          bestRange = extendSelectionWithStartWord(reconcileGestureRange(bestRange, live), gestureWord)
+          lastSelectedText = rangeText(bestRange)
         }
       }
       return text
     }
 
-    const publishCaptured = (preferred?: string) => {
-      const live = preferred || selectedTextWithin(root)
-      const kept = lastSelectedText
-      const keptRange = bestRange
-      const useKept = Boolean(kept && keptRange && kept.length > live.length)
-      const text = useKept ? kept : live || kept
-      lastSelectedText = ''
+    const finishGesture = () => {
+      gestureActive = false
+      gestureWord = null
       bestRange = null
+      lastSelectedText = ''
+    }
+
+    const publishCaptured = (preferred?: string) => {
+      const selection = window.getSelection()
+      const liveRange =
+        selection && selection.rangeCount > 0 && !selection.isCollapsed && root.contains(selection.anchorNode)
+          ? selection.getRangeAt(0)
+          : null
+      const live = preferred || rangeText(liveRange)
+      const kept = lastSelectedText
+      const base = kept && bestRange && kept.length > live.length ? bestRange : liveRange ?? bestRange
+      const chosen = base ? extendSelectionWithStartWord(base, gestureWord) : null
+      const text = rangeText(chosen) || live || kept
+      const range = chosen ?? undefined
+      finishGesture()
       if (!text) return
-      onSelection(text, useKept ? keptRange ?? undefined : undefined)
+      onSelection(text, range)
     }
 
     const publishAfterRelease = () => {
@@ -108,16 +201,18 @@ export function useTextGestures(
       if (event.pointerType === 'mouse') {
         if (!eventInRoot(event.target)) return
         mouseDown = true
-        bestRange = null
-        lastSelectedText = ''
+        finishGesture()
         clearPublish()
         return
       }
 
       if (event.pointerType === 'touch' || event.pointerType === 'pen') {
-        if (touchPointers.size === 0) {
-          bestRange = null
-          lastSelectedText = ''
+        const continuing = gestureActive && (touchPointers.size > 0 || awaitingTouchRelease || bestRange !== null)
+        if (!continuing) {
+          finishGesture()
+          gestureActive = true
+          const word = wordRangeAtGestureStart(event.clientX, event.clientY, root)
+          gestureWord = word ? word.cloneRange() : null
         }
         touchPointers.add(event.pointerId)
         awaitingTouchRelease = false
